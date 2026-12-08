@@ -42,3 +42,7 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 qimu-procurement/backend/.env
+
+# 后端覆盖率报告
+qimu-procurement/backend/.coverage
+qimu-procurement/backend/coverage.json

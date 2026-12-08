@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mockPlans } from "@/mocks/data";
 import { PlanView } from "./PlanView";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -47,4 +48,28 @@ describe("PlanView 联调", () => {
     );
     expect(screen.queryByTestId("plan-generate-draft-button")).toBeNull();
   });
+});
+
+it("only navigates to the newly saved draft after the API succeeds", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(mockPlans.S01))
+    .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ po_no: "PO/42" }, { status: 201 }));
+  vi.stubGlobal("fetch", fetch);
+  render(<PlanView supplierId="S01" />);
+
+  const button = await screen.findByRole("button", { name: "生成采购单草稿" });
+  fireEvent.click(button);
+  expect(await screen.findByTestId("plan-generate-error")).toHaveTextContent("服务暂时出错");
+  expect(push).not.toHaveBeenCalled();
+  expect(button).toBeEnabled();
+
+  fireEvent.click(button);
+  await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/orders/PO%2F42"));
+  expect(fetch).toHaveBeenLastCalledWith(
+    "/api/v1/purchase-orders/drafts",
+    expect.objectContaining({ method: "POST", body: '{"supplier_id":"S01"}' }),
+  );
+  expect(fetch).toHaveBeenCalledTimes(3);
 });

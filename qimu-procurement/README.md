@@ -35,6 +35,21 @@ uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 从仓库根目录运行 `bash qimu-procurement/scripts/verify.sh`。
 该脚本运行前后端的代码检查、类型检查和测试（含一期 API 验收），并构建前端生产包。
+前端和后端分别执行 **80% 行覆盖率门槛**，避免高覆盖率的一侧掩盖另一侧的缺口。
+前端统计 `src/` 中的 TypeScript 源码（包括未被测试导入的页面、组件和模拟模式），
+排除测试和类型声明文件；后端统计 `app/`。
+
+只跑覆盖率检查：
+
+```sh
+npm --prefix qimu-procurement/frontend run test:coverage
+(cd qimu-procurement/backend && uv run --locked pytest tests -q \
+  --cov=app --cov-report=term-missing --cov-report=json:coverage.json --cov-fail-under=80)
+```
+
+前端 HTML 报告在 `frontend/coverage/index.html`，机器可读摘要在
+`frontend/coverage/coverage-summary.json`；后端机器可读摘要在 `backend/coverage.json`。
+覆盖率报告不提交到 Git。
 验收使用隔离的 SQLite 数据库和仓库中的样例/标准答案，不访问真实采购系统。
 
 只运行一期 API 验收：
