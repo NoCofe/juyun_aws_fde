@@ -35,6 +35,12 @@ export const getOverview = () => apiRequest<Overview>("/replenishment/overview")
 export const getPlan = (supplierId: string) =>
   apiRequest<Plan>(`/replenishment/suppliers/${seg(supplierId)}/plan`);
 
+export const checkTopUp = (supplierId: string, sku: string) =>
+  apiRequest<void>(`/replenishment/suppliers/${seg(supplierId)}/top-up-check`, {
+    method: "POST",
+    body: { sku },
+  });
+
 export const createDraft = (supplierId: string) =>
   apiRequest<Order>("/purchase-orders/drafts", {
     method: "POST",

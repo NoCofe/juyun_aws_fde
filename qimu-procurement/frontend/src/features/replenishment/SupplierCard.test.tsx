@@ -7,7 +7,7 @@ describe("SupplierCard 补货卡片", () => {
   it("已达起订额：显示合计、起订额、状态和查看凑单方案按钮", () => {
     render(<SupplierCard supplier={makeSupplierSummary()} />);
 
-    expect(screen.getByRole("heading", { level: 2, name: "北岸布艺" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "北岸布艺" })).toBeInTheDocument();
     expect(screen.getByTestId("supplier-card-total")).toHaveTextContent("8,060.00");
     expect(screen.getByTestId("moa-text")).toHaveTextContent("起订额 8,000.00（2026-01-01 起");
     expect(screen.getByTestId("moa-text")).toHaveTextContent("2026-12-08 起为 9,000.00");

@@ -2,6 +2,7 @@
 
 import { ButtonLink } from "@/components/Button";
 import { Money } from "@/components/Money";
+import { PageHeading } from "@/components/PageHeading";
 import { Skeleton } from "@/components/Skeleton";
 import { EmptyState, ErrorState, ForbiddenState } from "@/components/States";
 import { Table } from "@/components/Table";
@@ -16,7 +17,13 @@ export function PendingApprovalsView() {
 
   return (
     <>
-      <h1>待审批</h1>
+      <PageHeading
+        section="审批中心"
+        title="待审批"
+        description="查看待处理采购单的商品明细和判定金额，再决定批准或驳回。"
+      >
+        {data ? <span className="qm-count">{data.items.length} 张待审批</span> : null}
+      </PageHeading>
       {loading ? <Skeleton count={1} height={200} /> : null}
       {!loading && error && isForbidden(error) ? <ForbiddenState /> : null}
       {!loading && error && !isForbidden(error) ? (

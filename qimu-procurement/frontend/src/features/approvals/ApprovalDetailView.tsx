@@ -111,7 +111,7 @@ function DecisionActions({
 
   return (
     <>
-      <div className="qm-row">
+      <div className="qm-row qm-draft-actions">
         <Button
           onClick={() => run("approve", () => approveOrder(order.po_no))}
           busy={busy === "approve"}
@@ -146,6 +146,19 @@ function DecisionActions({
   );
 }
 
+function decisionFeedback(order: Order) {
+  switch (order.status) {
+    case "APPROVED":
+      return { tone: "success", message: "已批准" } as const;
+    case "IN_WMS":
+      return { tone: "success", message: "已批准，采购单已全部录入 WMS" } as const;
+    case "REJECTED":
+      return { tone: "danger", message: `已驳回，原因：${order.rejection_reason ?? "-"}` } as const;
+    default:
+      return { tone: "info", message: "这张单现在不需要审批" } as const;
+  }
+}
+
 /** S5 审批详情（FR8）：明细只读；批准，或写原因后驳回。 */
 export function ApprovalDetailView({ poNo }: { poNo: string }) {
   const loader = useCallback(() => getOrder(poNo), [poNo]);
@@ -160,23 +173,20 @@ export function ApprovalDetailView({ poNo }: { poNo: string }) {
     );
   if (!order) return null;
 
+  const feedback = decisionFeedback(order);
   return (
     <>
-      <Link href="/approvals" data-testid="approval-back-link">
+      <Link href="/approvals" className="qm-back-link" data-testid="approval-back-link">
         &lt; 返回待审批
       </Link>
-      <OrderHeader order={order} title={`${order.supplier_name} ${order.po_no}`} />
+      <OrderHeader order={order} title="采购单审批" section="审批中心" />
       <p className="qm-secondary">采购员：{order.buyer_name ?? order.buyer_id}</p>
       <OrderLinesReadOnly order={order} />
       {order.status === "PENDING_APPROVAL" ? (
         <DecisionActions order={order} onDecided={setData} />
       ) : (
-        <Alert tone={order.status === "REJECTED" ? "danger" : "success"} testId="approval-result">
-          {order.status === "APPROVED" ? "已批准" : null}
-          {order.status === "REJECTED" ? `已驳回，原因：${order.rejection_reason ?? "-"}` : null}
-          {order.status !== "APPROVED" && order.status !== "REJECTED"
-            ? "这张单现在不需要审批"
-            : null}
+        <Alert tone={feedback.tone} testId="approval-result">
+          {feedback.message}
         </Alert>
       )}
     </>

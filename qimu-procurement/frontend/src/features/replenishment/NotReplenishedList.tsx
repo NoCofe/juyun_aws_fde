@@ -11,16 +11,19 @@ interface NotReplenishedListProps {
 export function NotReplenishedList({ items, supplierNames }: NotReplenishedListProps) {
   if (items.length === 0) return null;
   return (
-    <section className="qm-section" aria-labelledby="not-replenished-title">
+    <section className="qm-rp-panel qm-rp-not-replenished" aria-labelledby="not-replenished-title">
       <h2 id="not-replenished-title">今天不补货的商品</h2>
-      <ul className="qm-list" data-testid="not-replenished-list">
+      <ul className="qm-rp-reference-list" data-testid="not-replenished-list">
         {items.map((item) => {
           const supplierName = supplierNames[item.supplier_id];
           const reason = item.reason || labelOf(NOT_REPLENISHED_LABELS, item.reason_code);
           return (
             <li key={`${item.supplier_id}-${item.sku}`} data-testid="not-replenished-item">
-              {item.product_name}
-              {supplierName ? `（${supplierName}）` : ""}：{reason}
+              <div>
+                <strong>{item.product_name}</strong>
+                {supplierName ? <span>{supplierName}</span> : null}
+              </div>
+              <p>{reason}</p>
             </li>
           );
         })}

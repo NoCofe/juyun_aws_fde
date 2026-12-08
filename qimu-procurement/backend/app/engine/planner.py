@@ -138,10 +138,9 @@ def _plan_supplier(
         (p for p in supplier.products if rules.needs_replenishment(p)),
         key=lambda p: p.sku,
     )
-    if not triggered:
+    if not triggered or info.moa is None:
+        # 无有效起订额不能出单；保留 moas_applied 信息，不影响其他供应商。
         return None
-    if info.moa is None:
-        raise ValueError(f"供应商 {supplier.supplier_id} 在检查日没有生效的起订额")
     replenish = [_replenish_line(p) for p in triggered]
     triggered_total = _sum_amounts(replenish)
     top_up = _top_up_lines(supplier.products, info.moa.moa_cny - triggered_total)

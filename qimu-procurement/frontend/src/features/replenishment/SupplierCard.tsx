@@ -1,5 +1,5 @@
 import { ButtonLink } from "@/components/Button";
-import { Card } from "@/components/Card";
+import { Icon } from "@/components/Icon";
 import { Money } from "@/components/Money";
 import { StatusBadge } from "@/components/StatusBadge";
 import { formatMoney } from "@/lib/format";
@@ -29,15 +29,31 @@ export function SupplierCard({ supplier }: SupplierCardProps) {
   const headingId = `supplier-${supplier.supplier_id}-name`;
   const status = supplier.meets_moa ? MOA_MET_LABEL : MOA_NOT_MET_LABEL;
   return (
-    <Card testId={`supplier-card-${supplier.supplier_id}`} labelledBy={headingId}>
-      <h2 id={headingId}>{supplier.supplier_name}</h2>
-      <p>
-        采购单合计 <Money value={supplier.total_cny} testId="supplier-card-total" />
-      </p>
-      <p className="qm-secondary">
+    <article
+      className="qm-rp-supplier"
+      data-state={supplier.meets_moa ? "ready" : "gap"}
+      data-testid={`supplier-card-${supplier.supplier_id}`}
+      aria-labelledby={headingId}
+    >
+      <div className="qm-rp-supplier-heading">
+        <span className="qm-rp-supplier-icon">
+          <Icon name="box" size={19} />
+        </span>
+        <div>
+          <span className="qm-rp-supplier-id">供应商 {supplier.supplier_id}</span>
+          <h3 id={headingId}>{supplier.supplier_name}</h3>
+        </div>
+      </div>
+      <div className="qm-rp-supplier-amount">
+        <p className="qm-rp-amount-label">建议采购金额</p>
+        <p>
+          <Money value={supplier.total_cny} testId="supplier-card-total" /> <span>元</span>
+        </p>
+      </div>
+      <p className="qm-rp-moa-text">
         <MoaText moa={supplier.moa} nextMoa={supplier.next_moa} />
       </p>
-      <div className="qm-row">
+      <div className="qm-rp-supplier-status">
         <StatusBadge
           label={status}
           suffix={supplier.meets_moa ? undefined : `差 ${formatMoney(supplier.gap_cny)}`}
@@ -50,15 +66,19 @@ export function SupplierCard({ supplier }: SupplierCardProps) {
         ) : null}
       </div>
       {supplier.draft ? (
-        <p className="qm-note" data-testid="supplier-card-draft">
-          已有草稿 {supplier.draft.po_no}，版本 {supplier.draft.version}
+        <p className="qm-note qm-rp-draft-ref" data-testid="supplier-card-draft">
+          <Icon name="pencil" /> 已有草稿 {supplier.draft.po_no}，版本 {supplier.draft.version}
         </p>
       ) : null}
-      <div>
-        <ButtonLink href={actionHref(supplier)} testId="supplier-card-action-button">
-          {ACTION_TEXT[supplier.next_action] ?? "查看方案"}
+      <div className="qm-rp-supplier-action">
+        <ButtonLink
+          href={actionHref(supplier)}
+          variant={supplier.next_action === "VIEW_DRAFT" ? "primary" : "secondary"}
+          testId="supplier-card-action-button"
+        >
+          {ACTION_TEXT[supplier.next_action] ?? "查看方案"} <span aria-hidden="true">→</span>
         </ButtonLink>
       </div>
-    </Card>
+    </article>
   );
 }

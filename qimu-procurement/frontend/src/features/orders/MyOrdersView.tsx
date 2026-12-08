@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Alert } from "@/components/Alert";
 import { ButtonLink } from "@/components/Button";
 import { Money } from "@/components/Money";
+import { PageHeading } from "@/components/PageHeading";
 import { Skeleton } from "@/components/Skeleton";
 import { EmptyState, ErrorState, ForbiddenState } from "@/components/States";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -32,7 +33,7 @@ function OrderNote({ order }: { order: Order }) {
   }
   if (order.status === "VOID" && order.void_reason)
     return <>{labelOf(VOID_REASON_LABELS, order.void_reason)}</>;
-  if (order.lines_not_in_wms > 0 && order.status !== "DRAFT" && order.status !== "VOID") {
+  if (order.lines_not_in_wms > 0 && (order.status === "SUBMITTED" || order.status === "APPROVED")) {
     return <>还有 {order.lines_not_in_wms} 行没录入 WMS</>;
   }
   return <>-</>;
@@ -43,7 +44,8 @@ function Reminders({ list }: { list: OrderList }) {
   return (
     <Alert tone="warning" role="status" testId="my-orders-wms-reminder">
       <span>
-        有 {list.reminders.length} 张单已提交但还没录入 WMS：请在 17:00 前录入，外部单号填助手单号（
+        有 {list.reminders.length} 张单已提交或已批准，尚未全部录入 WMS：请在 17:00
+        前录入，外部单号填助手单号（
         {list.reminders.map((item) => item.po_no).join("、")}）
       </span>
     </Alert>
@@ -90,7 +92,13 @@ export function MyOrdersView() {
 
   return (
     <>
-      <h1>我的采购单</h1>
+      <PageHeading
+        section="采购管理"
+        title="我的采购单"
+        description="跟踪草稿、审批结果与待录入 WMS 的采购单。"
+      >
+        {data ? <span className="qm-count">共 {data.items.length} 张采购单</span> : null}
+      </PageHeading>
       {loading ? <Skeleton count={1} height={240} /> : null}
       {!loading && error && isForbidden(error) ? <ForbiddenState /> : null}
       {!loading && error && !isForbidden(error) ? (

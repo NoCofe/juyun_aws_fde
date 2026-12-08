@@ -1,5 +1,6 @@
 """补货方案测试：对照 `test-data/answer_key/` 标准答案，以及不补货原因和确定性。"""
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -152,3 +153,18 @@ def test_same_input_gives_same_output() -> None:
     # FR2.11、NFR2：同样输入两次结果完全相同
     engine_input = load_engine_input()
     assert compute(engine_input) == compute(engine_input)
+
+
+def test_missing_current_moa_does_not_prevent_other_supplier_plans() -> None:
+    source = load_engine_input()
+    future = MoaInput(Decimal("9000"), date(2026, 12, 8))
+    without_current = [
+        replace(supplier, moas=[future]) if supplier.supplier_id == "S01" else supplier
+        for supplier in source.suppliers
+    ]
+    baseline = _plans(compute(source))
+    assert "S01" in baseline
+    output = compute(replace(source, suppliers=without_current))
+    assert _plans(output) == {key: value for key, value in baseline.items() if key != "S01"}
+    info = next(info for info in output.moas_applied if info.supplier_id == "S01")
+    assert info.moa is None and info.next_moa == future

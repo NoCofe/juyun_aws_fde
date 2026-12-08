@@ -75,13 +75,6 @@ async def _unhandled_error_handler(request: Request, exc: Exception) -> Response
     return error_response(500, "INTERNAL_ERROR", "服务器内部错误")
 
 
-def _has_body(request: Request) -> bool:
-    length = request.headers.get("content-length")
-    if length is not None:
-        return length.strip() not in ("", "0")
-    return "transfer-encoding" in request.headers
-
-
 def _is_json(request: Request) -> bool:
     media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
     return media_type == "application/json"
@@ -90,8 +83,8 @@ def _is_json(request: Request) -> bool:
 async def require_json_body(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    """写请求带请求体时，只接受 application/json（契约补充规则：防跨站请求）。"""
-    if request.method in WRITE_METHODS and _has_body(request) and not _is_json(request):
+    """所有写请求（含无请求体）必须声明 application/json，阻止跨站简单请求。"""
+    if request.method in WRITE_METHODS and not _is_json(request):
         return error_response(400, "BAD_REQUEST", "请求体必须是 application/json")
     return await call_next(request)
 

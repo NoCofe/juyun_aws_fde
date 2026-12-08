@@ -130,27 +130,28 @@ NotReplenished:
 ```yaml
 # shared-schema: Python functions in app/identity and app/masterdata
 identity:
-  current_user(request) -> AppUserView            # 401 if no valid session
+  current_user(request, db) -> AppUserView       # db is injected with Depends(get_db); 401 without valid session
   require_role(user, *roles) -> None              # raises Forbidden
-  can_access_supplier(user, supplier_id) -> bool  # buyer: supplier.buyer_id == user.user_id; others false
+  can_access_supplier(db, user, supplier_id) -> bool  # buyer: supplier.buyer_id == user.user_id; others false
 AppUserView: { user_id: str, name: str, role: str }
 masterdata:
-  get_check_date() -> date
-  get_data_synced_at() -> datetime                # min of SyncLog.synced_at
-  list_suppliers_for_buyer(user_id) -> list[Supplier]
-  get_supplier(supplier_id) -> Supplier | None
-  list_products(supplier_id) -> list[Product]
-  list_moas(supplier_id) -> list[SupplierMoa]
-  get_inventory(skus, snapshot_date) -> dict[sku, InventorySnapshot]
-  wms_open_on_order(skus) -> dict[sku, int]       # OPEN WmsPoLine qty summed by sku
-  wms_lines_by_source_ref(source_ref) -> list[WmsPoLine]
-  get_sales_28d(skus) -> dict[sku, int]
-  set_sync_time(synced_at) -> None                # sets all three SyncLog rows; used by U4 only
-  set_check_date(check_date) -> None              # used by U4 only
-  insert_wms_po_line(wms_po_id, supplier_id, sku, qty, source_ref, status=OPEN) -> None  # used by U4 only
-  reset_initial_data() -> None                    # reload test-data; used by U4 only
+  get_check_date(db) -> date
+  get_data_synced_at(db) -> datetime               # min of SyncLog.synced_at
+  list_suppliers_for_buyer(db, user_id) -> list[Supplier]
+  get_supplier(db, supplier_id) -> Supplier | None
+  list_products(db, supplier_id) -> list[Product]
+  list_moas(db, supplier_id) -> list[SupplierMoa]
+  get_inventory(db, skus, snapshot_date) -> dict[sku, InventorySnapshot]
+  wms_open_on_order(db, skus) -> dict[sku, int]    # OPEN WmsPoLine qty summed by sku
+  wms_lines_by_source_ref(db, source_ref) -> list[WmsPoLine]
+  get_sales_28d(db, skus) -> dict[sku, int]
+  set_sync_time(db, synced_at, updated_by=None) -> None  # sets all three SyncLog rows; used by U4 only
+  set_check_date(db, check_date) -> None          # used by U4 only
+  insert_wms_po_line(db, *, sku, qty, source_ref, wms_po_id=None, status=OPEN) -> WmsPoLine
+  reset_initial_data(db) -> None                  # rebuilds tables, reloads test-data and commits; used by U4 only
 db:
-  get_session() -> ORM session                    # shared unit of work per request
+  get_db() -> iterator[Session]                   # shared FastAPI session dependency per request
+  get_session() -> Session                       # explicit session; caller commits and closes
 ```
 
 ## 5. C3：采购单刷新函数（U3 提供，U4 使用）
@@ -158,11 +159,10 @@ db:
 ```yaml
 # shared-schema: Python functions in app/purchase
 purchase:
-  void_stale_drafts(new_synced_at) -> int         # simulated time only: voids DRAFT whose data_synced_at date (+08:00) is earlier than new_synced_at date, reason DATA_UPDATED; created_at is NOT used
-  refresh_in_wms_status() -> int                  # orders whose every line is in WMS become IN_WMS
-  clear_all() -> None                             # deletes orders, lines, sequences
-audit:
-  clear_all() -> None
+  lock_mutations(db) -> None                      # serializes mutations against simulation updates
+  void_stale_drafts(db, new_synced_at, actor_id) -> int  # compare sync dates (+08:00); reason DATA_UPDATED
+  refresh_in_wms_status(db, actor_id) -> int       # matched SUBMITTED/APPROVED orders become IN_WMS
+  clear_all(db) -> None                          # clears orders, lines, sequences and associated audit
 ```
 
 ## 6. C4：后端 HTTP 接口（U5、第二期调用方、U4 验收测试使用）
@@ -171,14 +171,15 @@ audit:
 
 - **时间轴**：草稿作废和确认核对只看模拟时间（数据同步时间、检查日），不看真实时钟。确认时如果 `order.data_synced_at` 不等于当前 `get_data_synced_at()`，返回 409 `DRAFT_INVALID`，reason `DATA_RESYNCED`。
 - **确认的判断顺序**：先看草稿是否属于当前用户，不是则返回 403（不带数据）；已作废返回 409 `VOID`；未作废但不是这家供应商当天最新的草稿返回 409 `NOT_LATEST`；版本不是最新返回 409 `STALE_VERSION`；数据已重新同步返回 409 `DATA_RESYNCED`；任一行超过最高库存返回 409 `EXCEEDS_MAX`；合计低于起订额返回 409 `BELOW_MOA`。409 的 reason 里不再有 `NOT_OWNER`。
-- **起订额总能查到（AC-17、AC-22）**：Overview 增加 `moas_applied`，列出当前采购员负责的每家供应商（含当天不补货的）的 `supplier_id`、`supplier_name`、`moa`、`next_moa`。`plan` 接口对当天没有补货商品的自己负责的供应商返回 200，`lines` 为空、`meets_moa` 为 false、`gap_cny` 为 "0.00"，并带上 `moa`、`next_moa` 和 `not_replenished`，不再返回 404。C1 的 EngineOutput 同样增加 `moas_applied`。
+- **起订额总能查到（AC-17、AC-22）**：Overview 增加 `moas_applied`，列出当前采购员负责的每家供应商（含当天不补货的）的 `supplier_id`、`supplier_name`、`moa`、`next_moa`。`plan` 接口对当天没有补货商品的自己负责的供应商返回 200，`lines` 为空、`meets_moa` 为 false、`gap_cny` 为 "0.00"，并带上 `moa`、`next_moa` 和 `not_replenished`，不再返回 404。C1 的 EngineOutput 同样增加 `moas_applied`。供应商没有当前生效的起订额时，`moa` 为 null、保留 `next_moa`，不生成该供应商的补货方案，也不影响其他供应商。
 - **多个拒绝原因（AC-12）**：减少数量时如果数量大于建议数量，返回 422 `QTY_INCREASE_NOT_ALLOWED`，`details.violations` 列出所有同时成立的原因，例如 `[{"code": "QTY_INCREASE_NOT_ALLOWED"}, {"code": "EXCEEDS_MAX_STOCK", "room_qty": 0}]`。
 - **人名**：Order 增加 `buyer_name`、`approver_name`；AuditEvent 增加 `actor_name`。
 - **不补货原因的判断条件**（停产商品只出现在 `excluded`，不进 `not_replenished`；删除 `STOCK_SUFFICIENT`）：
   - `ON_ORDER_SUFFICIENT`：在售，现有 ≤ 最低库存，且现有 + WMS 在途 > 最低库存。
   - `SYSTEM_PO_IN_TRANSIT`：在售，现有 + WMS 在途 ≤ 最低库存，且再加上本系统在途后 > 最低库存；`po_nos` 列出对应单号。
 - **凑单检查**：商品是停产的返回 422 `DISCONTINUED_PRODUCT`；在售但不是凑单候选（当天需要补货、没有补货空间、近 28 天无销量）返回 422 `NOT_TOP_UP_CANDIDATE`，`details.reason` 为 `NEEDS_REPLENISHMENT`、`NO_ROOM` 或 `NO_SALES`。
-- **防跨站请求**：`qm_session` Cookie 设置 `HttpOnly`、`SameSite=Lax`、`Path=/`；所有写接口只接受 `Content-Type: application/json` 的请求体，其他类型返回 400。
+- **防跨站请求**：`qm_session` Cookie 设置 `HttpOnly`、`SameSite=Lax`、`Path=/`；所有 POST、PUT、PATCH、DELETE 写请求（包括无请求体）必须声明 `Content-Type: application/json`，缺失或其他类型返回 400。
+- **审批优先于 WMS 匹配**：待审批单即使所有 WMS 行均已匹配，也必须由经理批准才能进入「已入 WMS」；匹配的行不会重复计入在途。
 - **系统触发的审计记录**：同步作废草稿和导入后变为已入 WMS 的记录，`actor_id` 填触发操作的管理员编号（admin）。采购员调用 `/audit` 返回 403。
 - **导入 WMS 采购单行**：请求体只要求 `source_ref`（外部单号，即本系统单号）、`sku`、`qty`；`supplier_id` 由后端按商品查出；`wms_po_id` 可选，缺省时由后端生成（格式 `PO-SIM-NNNN`）。
 
@@ -248,6 +249,13 @@ components:
         reason_code: { type: string }
         po_nos: { type: array, items: { type: string } }
         reason: { type: string }
+    SupplierMoaInfo:
+      type: object
+      properties:
+        supplier_id: { type: string }
+        supplier_name: { type: string }
+        moa: { type: object, nullable: true, allOf: [{ $ref: '#/components/schemas/Moa' }] }
+        next_moa: { type: object, nullable: true, allOf: [{ $ref: '#/components/schemas/Moa' }] }
     Overview:
       type: object
       properties:
@@ -255,6 +263,7 @@ components:
         data_synced_at: { type: string, format: date-time }
         data_stale: { type: boolean }
         suppliers: { type: array, items: { $ref: '#/components/schemas/SupplierSummary' } }
+        moas_applied: { type: array, items: { $ref: '#/components/schemas/SupplierMoaInfo' } }
         not_replenished: { type: array, items: { $ref: '#/components/schemas/NotReplenished' } }
     Plan:
       type: object
@@ -264,8 +273,9 @@ components:
         check_date: { type: string, format: date }
         data_synced_at: { type: string, format: date-time }
         data_stale: { type: boolean }
-        moa: { $ref: '#/components/schemas/Moa' }
-        next_moa: { $ref: '#/components/schemas/Moa' }
+        moa: { type: object, nullable: true, allOf: [{ $ref: '#/components/schemas/Moa' }] }
+        next_moa: { type: object, nullable: true, allOf: [{ $ref: '#/components/schemas/Moa' }] }
+        not_replenished: { type: array, items: { $ref: '#/components/schemas/NotReplenished' } }
         lines: { type: array, items: { $ref: '#/components/schemas/PlanLine' } }
         total_cny: { type: string }
         meets_moa: { type: boolean }
@@ -342,7 +352,6 @@ paths:
       responses:
         '200': { content: { application/json: { schema: { $ref: '#/components/schemas/Plan' } } } }
         '403': { description: 不是自己负责的供应商，不返回任何数据 }
-        '404': { description: 该供应商今天没有需要补货的商品 }
   /replenishment/suppliers/{supplier_id}/top-up-check:   # U3, buyer only: ask to use a product for top-up (AC-07)
     post:
       parameters: [ { name: supplier_id, in: path, required: true, schema: { type: string } } ]
@@ -378,7 +387,7 @@ paths:
       parameters: [ { name: po_no, in: path, required: true, schema: { type: string } } ]
       requestBody: { content: { application/json: { schema: { type: object, required: [version], properties: { version: { type: integer } } } } } }
       responses:
-        '200': { description: SUBMITTED 或 PENDING_APPROVAL；重复确认返回同一结果, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+        '200': { description: 首次确认返回 SUBMITTED 或 PENDING_APPROVAL；同版本重试返回当前状态，不重复执行确认（已驳回不能再确认）, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
         '403': { description: 不是草稿所属采购员 }
         '409': { description: DRAFT_INVALID，details.reason 说明是哪项核对未通过 }
   /approvals/pending:                     # U3, manager only (FR8)

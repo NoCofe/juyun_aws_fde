@@ -28,7 +28,8 @@ function ReadOnlyOrder({ order }: { order: Order }) {
           </Link>
         </Alert>
       ) : null}
-      {order.lines_not_in_wms > 0 && order.status !== "DRAFT" && order.status !== "VOID" ? (
+      {order.lines_not_in_wms > 0 &&
+      (order.status === "SUBMITTED" || order.status === "APPROVED") ? (
         <p className="qm-secondary" data-testid="order-lines-not-in-wms">
           还有 {order.lines_not_in_wms} 行没录入 WMS
         </p>
@@ -61,7 +62,7 @@ export function OrderDetailView({ poNo, user }: OrderDetailViewProps) {
 
   return (
     <>
-      <Link href="/orders" data-testid="order-back-link">
+      <Link href="/orders" className="qm-back-link" data-testid="order-back-link">
         &lt; 返回我的采购单
       </Link>
       {order.status === "DRAFT" && user.role === "buyer" ? (

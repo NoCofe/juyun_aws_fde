@@ -3,7 +3,7 @@ import { formatDate } from "@/lib/format";
 import type { Moa } from "@/lib/types";
 
 interface MoaTextProps {
-  moa: Moa;
+  moa: Moa | null;
   nextMoa?: Moa | null;
 }
 
@@ -11,14 +11,20 @@ interface MoaTextProps {
 export function MoaText({ moa, nextMoa }: MoaTextProps) {
   return (
     <span data-testid="moa-text">
-      起订额 <Money value={moa.moa_cny} />（{formatDate(moa.effective_from)} 起
+      {moa ? (
+        <>
+          起订额 <Money value={moa.moa_cny} />（{formatDate(moa.effective_from)} 起
+        </>
+      ) : (
+        "当前未配置生效的起订额"
+      )}
       {nextMoa ? (
         <>
           ；{formatDate(nextMoa.effective_from)} 起为 <Money value={nextMoa.moa_cny} />
           ，今天不用
         </>
       ) : null}
-      ）
+      {moa ? "）" : null}
     </span>
   );
 }

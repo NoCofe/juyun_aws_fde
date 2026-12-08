@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, apiRequest, toApiError } from "./api";
+import { approveOrder, logout, resetSimulation } from "./endpoints";
 import type { ErrorBody } from "./types";
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -65,6 +66,26 @@ describe("统一错误格式解析成 ApiError", () => {
     expect(init.credentials).toBe("include");
     expect((init.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
     expect(init.body).toBe(JSON.stringify({ version: 1 }));
+  });
+
+  it("退出、批准和恢复初始数据也发送 application/json", async () => {
+    const fetchMock = vi.fn().mockImplementation(() => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await logout();
+    await approveOrder("QM-20261207-0001");
+    await resetSimulation();
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/v1/auth/logout",
+      "/api/v1/approvals/QM-20261207-0001/approve",
+      "/api/v1/simulation/reset",
+    ]);
+    for (const [, init] of fetchMock.mock.calls as [string, RequestInit][]) {
+      expect(init.headers).toMatchObject({ "Content-Type": "application/json" });
+      expect(init.body).toBe("{}");
+    }
   });
 
   it("网络不通时抛出 NETWORK_ERROR", async () => {

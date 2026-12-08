@@ -7,17 +7,26 @@ import type { Order, OrderLine } from "@/lib/types";
 /** 采购单三个金额：建议合计、当前合计、判定金额 */
 export function OrderAmounts({ order }: { order: Order }) {
   return (
-    <p className="qm-row" data-testid="order-amounts">
-      <span>
-        建议合计 <Money value={order.suggested_total_cny} testId="order-suggested-total" />
-      </span>
-      <span>
-        当前合计 <Money value={order.current_total_cny} testId="order-current-total" />
-      </span>
-      <strong>
-        判定金额 <Money value={order.decision_amount_cny} testId="order-decision-amount" />
-      </strong>
-    </p>
+    <dl className="qm-amounts" data-testid="order-amounts">
+      <div>
+        <dt>建议合计</dt>
+        <dd>
+          <Money value={order.suggested_total_cny} withUnit testId="order-suggested-total" />
+        </dd>
+      </div>
+      <div>
+        <dt>当前合计</dt>
+        <dd>
+          <Money value={order.current_total_cny} withUnit testId="order-current-total" />
+        </dd>
+      </div>
+      <div className="qm-amount-decision">
+        <dt>判定金额</dt>
+        <dd>
+          <Money value={order.decision_amount_cny} withUnit testId="order-decision-amount" />
+        </dd>
+      </div>
+    </dl>
   );
 }
 
@@ -35,26 +44,30 @@ export function VoidBar({ order }: { order: Order }) {
 interface OrderHeaderProps {
   order: Order;
   title: string;
+  section?: string;
 }
 
-export function OrderHeader({ order, title }: OrderHeaderProps) {
+export function OrderHeader({ order, title, section = "采购管理" }: OrderHeaderProps) {
   return (
-    <div className="qm-page-header">
+    <header className="qm-page-header">
+      <p className="qm-eyebrow">{section}</p>
       <h1>{title}</h1>
-      <p className="qm-row">
-        <span data-testid="order-po-no">{order.po_no}</span>
+      <p className="qm-order-meta">
+        <span className="qm-order-number" data-testid="order-po-no">
+          {order.po_no}
+        </span>
         <span>版本 {order.version}</span>
         <span>{order.supplier_name}</span>
         <StatusBadge status={order.status} testId="order-status" />
       </p>
       <OrderAmounts order={order} />
-    </div>
+    </header>
   );
 }
 
 /** 只读明细表（已提交、审批中、已作废等） */
 export function OrderLinesReadOnly({ order }: { order: Order }) {
-  const showWms = order.status !== "DRAFT" && order.status !== "VOID";
+  const showWms = ["SUBMITTED", "APPROVED", "IN_WMS"].includes(order.status);
   const columns: Column<OrderLine>[] = [
     { key: "name", header: "商品", render: (line: OrderLine) => line.product_name },
     {

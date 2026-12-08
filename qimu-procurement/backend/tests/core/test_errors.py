@@ -56,3 +56,25 @@ def test_app_error_is_rendered_with_details() -> None:
             "details": {"max_reducible_cny": "60.00"},
         }
     }
+
+
+def test_bodyless_writes_require_json_before_handler_runs() -> None:
+    app = FastAPI()
+    install_error_handling(app)
+    writes: list[str] = []
+
+    @app.api_route("/write", methods=["POST", "PUT", "PATCH", "DELETE"])
+    def write() -> dict[str, bool]:
+        writes.append("written")
+        return {"ok": True}
+
+    with TestClient(app) as client:
+        for method in ("POST", "PUT", "PATCH", "DELETE"):
+            for headers in ({}, {"Content-Type": "text/plain"}):
+                response = client.request(method, "/write", headers=headers)
+                assert response.status_code == 400
+                assert response.json()["error"]["code"] == "BAD_REQUEST"
+        assert writes == []
+        result = client.post("/write", headers={"Content-Type": "application/json; charset=UTF-8"})
+        assert result.status_code == 200
+        assert writes == ["written"]
