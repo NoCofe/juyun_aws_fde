@@ -9,7 +9,7 @@ import { askAssistant } from "@/lib/endpoints";
 import { errorText } from "@/lib/errorText";
 import type { AssistantChatResponse } from "@/lib/types";
 import { McpAccess } from "./McpAccess";
-import { safeAssistantHref, type AssistantRole } from "./safeHref";
+import { safeAssistantHref, safeSourceHref, type AssistantRole } from "./safeHref";
 
 const MAX_MESSAGE_LENGTH = 1000;
 const MAX_CONTEXT_LENGTH = 128;
@@ -17,11 +17,21 @@ const suggestionsByRole = {
   buyer: [
     { title: "今日补货", prompt: "今天该补哪些货？", hint: "查看负责供应商的补货建议" },
     { title: "凑单方案", prompt: "北岸布艺怎么凑单？", hint: "了解补货明细和选品理由" },
+    {
+      title: "采购知识 · 起订门槛",
+      prompt: "MOQ 和 MOA 有什么区别？",
+      hint: "区分最低订购量和起订金额",
+    },
     { title: "审批规则", prompt: "多少钱的采购单要经理批？", hint: "查看公司制度和出处" },
     { title: "采购单进度", prompt: "我的采购单批了没有？", hint: "查询订单和录入状态" },
   ],
   manager: [
     { title: "待审批采购单", prompt: "今天有哪些单等我批？", hint: "查看单号、供应商和判定金额" },
+    {
+      title: "采购知识 · 三单匹配",
+      prompt: "什么是三单匹配？",
+      hint: "了解订单、收货和发票如何核对",
+    },
     { title: "审批规则", prompt: "多少钱的采购单要经理批？", hint: "查看公司制度和出处" },
   ],
 } as const;
@@ -49,14 +59,27 @@ function AssistantAnswer({ answer, role }: { answer: AssistantChatResponse; role
         <section className="qm-assistant-sources" aria-label="依据">
           <h3>依据</h3>
           <ul>
-            {sources.map((source, i) => (
-              <li key={i}>
-                <strong>{source.title}</strong>
-                {typeof source.reference === "string" && source.reference ? (
-                  <span>{source.reference}</span>
-                ) : null}
-              </li>
-            ))}
+            {sources.map((source, i) => {
+              const href = safeSourceHref(source.url);
+              return (
+                <li key={i}>
+                  <strong>{source.title}</strong>
+                  {typeof source.reference === "string" && source.reference ? (
+                    <span>{source.reference}</span>
+                  ) : null}
+                  {href ? (
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`查看原文：${source.title}（在新标签页打开）`}
+                    >
+                      查看原文 <span aria-hidden="true">↗</span>
+                    </a>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         </section>
       ) : null}
@@ -270,7 +293,8 @@ export function AssistantView({ role }: { role: AssistantRole }) {
           </div>
           <ul>
             <li>助手只在当前账号的权限范围内查询。</li>
-            <li>答复中的依据和相关工作页面会单独列出。</li>
+            <li>通用采购知识和模拟示例仅供参考，不会改变你的采购单。</li>
+            <li>答复会单独列出制度依据和相关页面；公开资料有原文链接时可打开核对。</li>
             <li>
               {role === "buyer"
                 ? "可以请助手生成草稿；确认提交必须由本人在采购单页面操作。"

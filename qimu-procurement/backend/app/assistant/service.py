@@ -19,6 +19,7 @@ from app.assistant.schemas import ChatReply, DraftTrace, Link, Source
 from app.core.errors import AppError
 from app.engine.rules import BUSINESS_TZ
 from app.identity.service import AppUserView, require_role
+from app.knowledge import answer_knowledge, is_educational_question, is_knowledge_safe_query
 from app.masterdata import service as master
 from app.masterdata.models import Product, Supplier
 from app.purchase import service as purchase
@@ -382,7 +383,22 @@ def chat(
         return _draft(db, user, supplier, session_key, message) if supplier else _reply(_NO_ACCESS)
 
     po_no = intents.po_number(text)
-    if key := intents.policy_key(text):
+    key = intents.policy_key(text)
+    # Approval and personal confirmation remain Qimu policy, never industry recommendations.
+    if key in ("approval_threshold", "manual_confirmation"):
+        return _policy(key)
+    if is_educational_question(text) and is_knowledge_safe_query(text):
+        named_operational = user.role == "buyer" and bool(
+            _supplier_in_text(_suppliers(db), text) or _find_product(db, text)
+        )
+        if not named_operational:
+            if grounded := answer_knowledge(text):
+                return ChatReply(reply=grounded.reply, sources=grounded.sources)
+            if key is None:
+                return _reply(
+                    "没有找到有出处的知识可回答这个问题。你可以换个具体术语，或指定一个模拟场景。"
+                )
+    if key is not None:
         return _policy(key)
     query_pending = bool(intents.PENDING_QUESTION.search(text))
     query_status = bool(intents.ORDER_QUESTION.search(text))

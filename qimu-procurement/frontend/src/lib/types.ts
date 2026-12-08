@@ -235,6 +235,7 @@ export interface AssistantLink {
 export interface AssistantSource {
   title: string;
   reference: string;
+  url?: string | null;
 }
 
 export interface AssistantChatResponse {

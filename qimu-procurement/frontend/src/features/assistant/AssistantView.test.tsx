@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { menusFor } from "@/lib/labels";
 import { AssistantView } from "./AssistantView";
-import { safeAssistantHref } from "./safeHref";
+import { safeAssistantHref, safeSourceHref } from "./safeHref";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -153,4 +153,87 @@ describe("采购助手权限和链接白名单", () => {
     "/audit",
     " /orders",
   ])("拒绝超出允许范围的地址：%s", (href) => expect(safeAssistantHref(href, "buyer")).toBeNull());
+});
+
+describe("采购知识的公开原文", () => {
+  it.each([
+    ["buyer", /起订门槛/, "MOQ 和 MOA 有什么区别？"],
+    ["manager", /三单匹配/, "什么是三单匹配？"],
+  ] as const)("给 %s 推荐适合的采购知识问题", (role, name, prompt) => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    render(<AssistantView role={role} />);
+
+    fireEvent.click(screen.getByRole("button", { name }));
+    expect(screen.getByLabelText("你的问题")).toHaveValue(prompt);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("展示可信的原文入口，内部制度与不可信来源保持纯文字", async () => {
+    const external = "https://learn.microsoft.com/en-us/dynamics365/supply-chain/";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json({
+          reply: "通用采购知识，不是公司制度。",
+          sources: [
+            {
+              title: "Microsoft Learn",
+              reference: "Dynamics 365 Supply Chain Management",
+              url: external,
+            },
+            { title: "采购审批权限表（2026 版）", reference: "公司制度第 6.1 节", url: null },
+            {
+              title: "未验证出处",
+              reference: "原文地址不可用",
+              url: "https://learn.microsoft.com.example.test/",
+            },
+          ],
+        }),
+      ),
+    );
+    render(<AssistantView role="manager" />);
+    enterMessage("什么是三单匹配？");
+
+    const source = await screen.findByRole("link", { name: /查看原文：Microsoft Learn/ });
+    expect(source).toHaveAttribute("href", external);
+    expect(source).toHaveAttribute("target", "_blank");
+    expect(source).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.getByText("采购审批权限表（2026 版）")).toBeInTheDocument();
+    expect(screen.getByText("未验证出处")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /查看原文/ })).toHaveLength(1);
+  });
+
+  it.each([
+    "https://learn.microsoft.com/en-us/",
+    "https://docs.oracle.com/",
+    "https://help.sap.com/docs/",
+    "https://gs1.org/standards/",
+    "https://support.gs1.org/support/",
+  ])("允许精确且安全的出版社地址：%s", (url) => {
+    expect(safeSourceHref(url)).toBe(url);
+  });
+
+  it("归一化主机名和默认 HTTPS 端口", () => {
+    expect(safeSourceHref("HTTPS://LEARN.MICROSOFT.COM:443/en-us/")).toBe(
+      "https://learn.microsoft.com/en-us/",
+    );
+  });
+
+  it.each([
+    "http://learn.microsoft.com/",
+    "//learn.microsoft.com/",
+    "https://learn.microsoft.com.example.test/",
+    "https://not-learn.microsoft.com/",
+    "https://learn.microsoft.com./",
+    "https://learn.microsoft.com:8443/",
+    "https://other.test@learn.microsoft.com/",
+    "https://@learn.microsoft.com/",
+    "https://learn.microsoft.com@other.test/",
+    "https://%6cearn.microsoft.com/",
+    "https://learn.microsoft.com\\other.test/",
+    " https://learn.microsoft.com/",
+  ])("拒绝不符合白名单的公开地址：%s", (url) => {
+    expect(safeSourceHref(url)).toBeNull();
+  });
 });

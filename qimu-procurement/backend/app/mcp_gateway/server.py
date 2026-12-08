@@ -13,7 +13,7 @@ from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ContentBlock, Tool, ToolAnnotations
-from pydantic import StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.orm import Session
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
@@ -26,6 +26,7 @@ from app.assistant.policy import POLICIES
 from app.core.errors import AppError, error_response
 from app.db.session import get_session
 from app.identity.service import AppUserView
+from app.knowledge import KnowledgeSource, answer_knowledge
 from app.mcp_gateway import auth
 from app.purchase import service as purchase
 
@@ -36,6 +37,21 @@ _READ_ONLY = ToolAnnotations(
 )
 SupplierId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=16)]
 PolicyTopic = Literal["approval_threshold", "below_moa"]
+KnowledgeQuery = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=240),
+    Field(description="简短知识问题或明确标注的模拟案例名；不要传外部网址、账户或真实客户。"),
+]
+_EXTERNAL_REFERENCE = re.compile(r"(?:[a-z][a-z0-9+.-]*://|www\.)", re.IGNORECASE)
+_KNOWLEDGE_ABSTENTION = (
+    "没有找到可核实的采购知识依据。知识查询只回答已整理的公开资料和明确标注的模拟场景，"
+    "不查询真实客户、账户或业务记录。"
+)
+
+
+class McpKnowledgeResult(BaseModel):
+    answer: str
+    sources: list[KnowledgeSource]
 
 
 def _configured(name: str) -> list[str]:
@@ -71,6 +87,7 @@ _TOOL_ARGUMENTS = {
     "replenishment_plan": frozenset({"supplier_id"}),
     "pending_approvals": frozenset(),
     "procurement_policy": frozenset({"topic"}),
+    "procurement_knowledge": frozenset({"query"}),
 }
 
 
@@ -140,6 +157,22 @@ def build_server(hosts: list[str], origins: list[str]) -> FastMCP:
         _role(ctx)
         policy = POLICIES[topic]
         return {"source": policy.title, "section": policy.reference, "answer": policy.reply}
+
+    @server.tool(annotations=_READ_ONLY)
+    async def procurement_knowledge(
+        query: KnowledgeQuery, ctx: Context[Any, Any, Any]
+    ) -> McpKnowledgeResult:
+        """查已核实的采购、库存知识或模拟案例；不访问外部地址、账户和业务记录。"""
+        _role(ctx)
+        if _EXTERNAL_REFERENCE.search(query):
+            return McpKnowledgeResult(answer=_KNOWLEDGE_ABSTENTION, sources=[])
+        try:
+            result = await run_in_threadpool(answer_knowledge, query, allow_scenarios=True)
+        except (OSError, ValueError) as err:
+            raise ToolError("INTERNAL_ERROR: 暂时无法读取已整理的采购知识") from err
+        if result is None:
+            return McpKnowledgeResult(answer=_KNOWLEDGE_ABSTENTION, sources=[])
+        return McpKnowledgeResult(answer=result.reply, sources=result.sources)
 
     return server
 

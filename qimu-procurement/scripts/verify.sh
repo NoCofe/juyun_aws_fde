@@ -23,6 +23,12 @@ elif [ -d qimu-procurement/backend/tests/engine ]; then
   ran=$((ran + 1))
 fi
 
+if [ -f test-data/knowledge/validate_scenarios.py ]; then
+  echo "== 知识案例：独立复算合成数据 =="
+  uv run --project qimu-procurement/backend --locked python test-data/knowledge/validate_scenarios.py
+  ran=$((ran + 1))
+fi
+
 if [ -f qimu-procurement/agentcore/pyproject.toml ]; then
   echo "== AgentCore：本地 HTTP 协议与 Nova 测试（不调用 AWS） =="
   (

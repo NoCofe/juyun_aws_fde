@@ -151,9 +151,17 @@
 .qm-assistant-sources ul {
   gap: 5px;
 }
-.qm-assistant-sources li span {
+.qm-assistant-sources li > span {
   display: block;
   color: var(--qm-text-secondary);
+}
+.qm-assistant-sources li > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 0;
+  color: var(--qm-blue-dark);
+  text-underline-offset: 3px;
 }
 .qm-assistant-links {
   display: flex;

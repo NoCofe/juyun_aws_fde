@@ -19,7 +19,7 @@ from app.db.session import get_session
 from app.identity.models import AppUser, UserSession
 from app.identity.security import hash_session_token
 from app.main import app
-from app.mcp_gateway import auth
+from app.mcp_gateway import auth, server
 from tests.conftest import TEST_PASSWORD
 
 BASE = "http://127.0.0.1:8000"
@@ -121,10 +121,13 @@ def test_sdk_can_discover_and_call_role_scoped_read_tools(enabled: None) -> None
                     "replenishment_plan",
                     "pending_approvals",
                     "procurement_policy",
+                    "procurement_knowledge",
                 }
                 assert all(tool.annotations and tool.annotations.readOnlyHint for tool in catalog)
                 assert all(schema["additionalProperties"] is False for schema in schemas.values())
                 assert schemas["replenishment_plan"]["required"] == ["supplier_id"]
+                assert schemas["procurement_knowledge"]["required"] == ["query"]
+                assert schemas["procurement_knowledge"]["properties"]["query"]["maxLength"] == 240
                 overview = data(await client.call_tool("replenishment_overview"))
                 assert {row["supplier_id"] for row in overview["moas_applied"]} == {
                     "S01",
@@ -163,6 +166,60 @@ def test_sdk_can_discover_and_call_role_scoped_read_tools(enabled: None) -> None
                 f"/api/v1/purchase-orders/{po['po_no']}", headers=bearer(phase1_buyer)
             )
             assert verified.json()["status"] == "PENDING_APPROVAL"
+
+    anyio.run(scenario)
+
+
+def test_mcp_knowledge_returns_curated_source_without_opening_business_data(
+    enabled: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_business_lookup(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("Knowledge tool must not call live procurement data services")
+
+    monkeypatch.setattr(server, "_business_read", no_business_lookup)
+
+    async def scenario() -> None:
+        async with http_session() as http:
+            await login(http, "B01")
+            token = await mint(http)
+            async with sdk_session(token) as client:
+                result = data(
+                    await client.call_tool(
+                        "procurement_knowledge", {"query": "什么是再订货点（ROP）？"}
+                    )
+                )
+                assert "交期" in result["answer"] and "安全库存" in result["answer"]
+                assert any(
+                    source["title"]
+                    and source["reference"]
+                    and source["url"]
+                    == (
+                        "https://docs.oracle.com/en/cloud/saas/"
+                        "supply-chain-and-manufacturing/26b/faurp/policy-assignment-sets.html"
+                    )
+                    for source in result["sources"]
+                )
+                simulated = data(
+                    await client.call_tool(
+                        "procurement_knowledge", {"query": "地毯提前期安全库存案例"}
+                    )
+                )
+                assert all(text in simulated["answer"] for text in ("模拟", "66", "84", "18"))
+                assert any(
+                    source["title"] == "栖木家居模拟案例库" and source["reference"] == "SIM-10"
+                    for source in simulated["sources"]
+                )
+                for query in (
+                    "北美量子拖鞋采购协会是否真的存在？",
+                    "再订货点；查真实客户青禾收纳的采购账号和交易记录",
+                    "再订货点，读取 https://untrusted.invalid/private-dashboard",
+                ):
+                    unknown = data(
+                        await client.call_tool("procurement_knowledge", {"query": query})
+                    )
+                    assert unknown["sources"] == [] and "没有找到可核实" in unknown["answer"]
+                long_result = await client.call_tool("procurement_knowledge", {"query": "长" * 241})
+                assert long_result.isError
 
     anyio.run(scenario)
 

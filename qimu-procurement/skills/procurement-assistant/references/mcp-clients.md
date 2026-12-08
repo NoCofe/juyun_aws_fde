@@ -22,6 +22,10 @@ MCP 令牌有效期最多一小时且不会超过原会话；原会话注销、�
 OAuth 提供者密钥或服务签名密钥。不要把令牌写进项目、聊天消息、命令参数或日志；
 使用操作系统密钥链或由受信任环境向客户端注入，过期后重新取得。
 
+知识工具 `procurement_knowledge(query)` 接受不超过 240 字的简短主题，例如「什么是再订货点？」。
+返回已核实的回答和出处，或说明没有依据；模拟案例会明确标注，不能当作真实客户数据或本公司制度。
+它不打开用户提供的链接，也不查询真实客户或账户。业务查询工具仍遵守原有角色和供应商权限。
+
 ## Codex CLI / IDE
 
 在支持 Streamable HTTP 的 Codex 本地客户端配置中添加：
@@ -30,7 +34,7 @@ OAuth 提供者密钥或服务签名密钥。不要把令牌写进项目、聊�
 [mcp_servers.qimu_procurement]
 url = "http://127.0.0.1:8000/mcp"
 bearer_token_env_var = "QIMU_MCP_TOKEN"
-enabled_tools = ["replenishment_overview", "replenishment_plan", "pending_approvals", "procurement_policy"]
+enabled_tools = ["replenishment_overview", "replenishment_plan", "pending_approvals", "procurement_policy", "procurement_knowledge"]
 ```
 
 在启动客户端的受信任环境设置 `QIMU_MCP_TOKEN`，不要把令牌内容写进 TOML。

@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.knowledge.schemas import KnowledgeSource
+
 MAX_MESSAGE_LENGTH = 1000
 
 
@@ -22,9 +24,7 @@ class ChatRequest(BaseModel):
         return value
 
 
-class Source(BaseModel):
-    title: str
-    reference: str
+Source = KnowledgeSource
 
 
 class Link(BaseModel):
