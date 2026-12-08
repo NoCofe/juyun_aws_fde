@@ -69,7 +69,7 @@ def test_not_logged_in_is_401(client: TestClient) -> None:
 def test_logout_invalidates_session(client: TestClient, login: Login) -> None:
     token = login("B02")["token"]
 
-    response = client.post("/api/v1/auth/logout")
+    response = client.post("/api/v1/auth/logout", headers={"Content-Type": "application/json"})
     assert response.status_code == 204
 
     client.cookies.clear()

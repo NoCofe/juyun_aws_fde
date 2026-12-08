@@ -19,12 +19,17 @@ interface ConfirmDialogProps {
 }
 
 function ResultText({ order }: { order: Order }) {
-  if (order.status === "PENDING_APPROVAL") {
-    return <p data-testid="confirm-dialog-result">已转采购部经理审批，审批后会通知你。</p>;
-  }
   return (
-    <p data-testid="confirm-dialog-result">
-      已提交。请在 17:00 前把采购单录入 WMS，外部单号填 {order.po_no}。
+    <p role="status" data-testid="confirm-dialog-result">
+      {order.status === "PENDING_APPROVAL"
+        ? "已转采购部经理审批。你可以在我的采购单查看进度。"
+        : null}
+      {order.status === "SUBMITTED" ? (
+        <>已提交。请在 17:00 前把采购单录入 WMS，外部单号填 {order.po_no}。</>
+      ) : null}
+      {order.status !== "PENDING_APPROVAL" && order.status !== "SUBMITTED"
+        ? "这张采购单的状态已更新，请查看采购单详情。"
+        : null}
     </p>
   );
 }
@@ -51,6 +56,7 @@ export function ConfirmDialog({ order, open, onClose, onConfirmed }: ConfirmDial
   }
 
   function handleClose() {
+    if (busy) return;
     if (result) onConfirmed(result);
     setResult(null);
     setError(null);
@@ -64,7 +70,12 @@ export function ConfirmDialog({ order, open, onClose, onConfirmed }: ConfirmDial
     </Button>
   ) : (
     <>
-      <Button variant="secondary" onClick={handleClose} testId="confirm-dialog-cancel-button">
+      <Button
+        variant="secondary"
+        onClick={handleClose}
+        disabled={busy}
+        testId="confirm-dialog-cancel-button"
+      >
         取消
       </Button>
       <Button

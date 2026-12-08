@@ -93,7 +93,7 @@ export interface NotReplenished {
 export interface MoaApplied {
   supplier_id: string;
   supplier_name: string;
-  moa: Moa;
+  moa: Moa | null;
   next_moa: Moa | null;
 }
 
@@ -118,7 +118,7 @@ export interface Plan {
   check_date: string;
   data_synced_at: string;
   data_stale: boolean;
-  moa: Moa;
+  moa: Moa | null;
   next_moa: Moa | null;
   lines: PlanLine[];
   total_cny: MoneyString;

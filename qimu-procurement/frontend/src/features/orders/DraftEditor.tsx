@@ -97,9 +97,10 @@ export function DraftEditor({ order, onChange }: DraftEditorProps) {
         <QtyInput
           productName={line.product_name}
           value={qtys[line.sku] ?? line.qty}
-          max={line.suggested_qty}
+          max={line.qty}
+          stockRoom={line.room_qty}
           onChange={(qty) => setQtys((current) => ({ ...current, [line.sku]: qty }))}
-          disabled={removed.has(line.sku)}
+          disabled={removed.has(line.sku) || saving || invalid}
           testId={`draft-line-${line.sku}-qty-input`}
         />
       ),
@@ -124,6 +125,7 @@ export function DraftEditor({ order, onChange }: DraftEditorProps) {
           <Button
             variant="link"
             onClick={() => toggleRemove(line.sku)}
+            disabled={saving || invalid}
             testId={`draft-line-${line.sku}-remove-button`}
           >
             {removed.has(line.sku) ? "撤销删除" : "删除此行"}
@@ -166,14 +168,14 @@ export function DraftEditor({ order, onChange }: DraftEditorProps) {
           onClick={handleSave}
           busy={saving}
           busyText="正在保存"
-          disabled={!dirty}
+          disabled={!dirty || invalid}
           testId="draft-save-button"
         >
           保存修改
         </Button>
         <Button
           onClick={() => setConfirmOpen(true)}
-          disabled={dirty || saving}
+          disabled={dirty || saving || invalid}
           testId="draft-confirm-button"
         >
           本人确认提交

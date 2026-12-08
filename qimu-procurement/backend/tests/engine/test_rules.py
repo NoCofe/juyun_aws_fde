@@ -75,7 +75,7 @@ def test_select_moa_uses_latest_effective_and_reports_next() -> None:
     assert rules.select_moa(moas, date(2025, 12, 31)) is None
     with pytest.raises(ValueError, match="同一生效日期"):
         rules.select_moa(
-            moas + [MoaInput(Decimal("7000"), date(2026, 1, 1))], date(2026, 12, 7)
+            [*moas, MoaInput(Decimal("7000"), date(2026, 1, 1))], date(2026, 12, 7)
         )
 
 

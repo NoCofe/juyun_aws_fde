@@ -54,7 +54,7 @@ export function OrderHeader({ order, title }: OrderHeaderProps) {
 
 /** 只读明细表（已提交、审批中、已作废等） */
 export function OrderLinesReadOnly({ order }: { order: Order }) {
-  const showWms = order.status !== "DRAFT" && order.status !== "VOID";
+  const showWms = ["SUBMITTED", "APPROVED", "IN_WMS"].includes(order.status);
   const columns: Column<OrderLine>[] = [
     { key: "name", header: "商品", render: (line: OrderLine) => line.product_name },
     {

@@ -221,7 +221,7 @@ export function makeOrder(overrides: Partial<Order> = {}): Order {
     suggested_total_cny: "8060.00",
     current_total_cny: "8060.00",
     decision_amount_cny: "8060.00",
-    moa: plan.moa,
+    moa: plan.moa ?? moa("8000.00"),
     max_reducible_cny: "60.00",
     data_synced_at: SYNCED_AT,
     lines: plan.lines.map((line) => ({

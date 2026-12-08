@@ -12,8 +12,13 @@ from app.identity import api as identity_api
 # 导入表模型，登记到 Base.metadata（建表、恢复初始数据、迁移都依赖它）
 from app.identity import models as identity_models  # noqa: F401
 from app.masterdata import models as masterdata_models  # noqa: F401
+from app.purchase import api as purchase_api
+from app.simulation import api as simulation_api
 
 app = FastAPI(title="栖木采购 API", version="v1")
 install_error_handling(app)
 
 app.include_router(identity_api.router, prefix="/api/v1")
+
+app.include_router(purchase_api.router, prefix="/api/v1")
+app.include_router(simulation_api.router, prefix="/api/v1")

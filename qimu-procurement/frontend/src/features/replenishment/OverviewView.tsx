@@ -38,9 +38,9 @@ function MoasAppliedTable({ items }: { items: MoaApplied[] }) {
             key: "moa",
             header: "起订额",
             numeric: true,
-            render: (row) => <Money value={row.moa.moa_cny} />,
+            render: (row) => (row.moa ? <Money value={row.moa.moa_cny} /> : "未配置"),
           },
-          { key: "from", header: "生效日期", render: (row) => formatDate(row.moa.effective_from) },
+          { key: "from", header: "生效日期", render: (row) => formatDate(row.moa?.effective_from) },
           {
             key: "next",
             header: "下一条（未生效）",

@@ -9,8 +9,13 @@ cd "$(dirname "$0")/../.."
 ran=0
 
 if [ -f qimu-procurement/backend/pyproject.toml ]; then
-  echo "== 后端：全部 pytest 测试 =="
-  uv run --project qimu-procurement/backend pytest qimu-procurement/backend/tests -q
+  echo "== 后端：代码检查、类型检查和全部 pytest 测试 =="
+  (
+    cd qimu-procurement/backend
+    uv run ruff check .
+    uv run mypy app
+    uv run pytest tests -q
+  )
   ran=$((ran + 1))
 elif [ -d qimu-procurement/backend/tests/engine ]; then
   echo "== 补货计算：pytest 测试 =="
@@ -19,9 +24,11 @@ elif [ -d qimu-procurement/backend/tests/engine ]; then
 fi
 
 if [ -f qimu-procurement/frontend/package.json ]; then
-  echo "== 前端：类型检查和 Vitest 测试 =="
+  echo "== 前端：代码检查、类型检查、Vitest 测试和生产构建 =="
+  npm --prefix qimu-procurement/frontend run lint
   npm --prefix qimu-procurement/frontend run typecheck
   npm --prefix qimu-procurement/frontend run test
+  NEXT_TELEMETRY_DISABLED=1 npm --prefix qimu-procurement/frontend run build
   ran=$((ran + 1))
 fi
 

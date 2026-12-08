@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useState, type FormEvent } from "react";
 import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
 import { Money } from "@/components/Money";
@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/Skeleton";
 import { ErrorState, ForbiddenState } from "@/components/States";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Table } from "@/components/Table";
-import { createDraft, getPlan } from "@/lib/endpoints";
+import { checkTopUp, createDraft, getPlan } from "@/lib/endpoints";
 import { errorText, isForbidden } from "@/lib/errorText";
 import { formatMoney } from "@/lib/format";
 import {
@@ -83,11 +83,70 @@ function ExcludedList({ plan }: { plan: Plan }) {
     <ul className="qm-list" data-testid="plan-excluded">
       {plan.excluded.map((item) => (
         <li key={item.sku} className="qm-secondary">
-          {item.product_name}
+          {item.product_name}（{item.sku}）
           {item.reason_code === "DISCONTINUED" ? "已停产，不能用来凑单" : `：${item.reason_code}`}
         </li>
       ))}
     </ul>
+  );
+}
+
+function TopUpCheck({ supplierId }: { supplierId: string }) {
+  const [sku, setSku] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+
+  async function handleCheck(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const productSku = sku.trim();
+    if (!productSku || busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await checkTopUp(supplierId, productSku);
+      setFeedback({ ok: true, message: `${productSku} 可以用来凑单，当前方案未更改。` });
+    } catch (cause) {
+      setFeedback({ ok: false, message: errorText(cause, "没有完成检查，请稍后重试") });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="qm-section" aria-labelledby="plan-top-up-title">
+      <h2 id="plan-top-up-title">检查商品能否凑单</h2>
+      <form className="qm-row" onSubmit={handleCheck} style={{ alignItems: "flex-end" }}>
+        <div className="qm-field">
+          <label htmlFor="plan-top-up-sku">商品编号</label>
+          <input
+            id="plan-top-up-sku"
+            className="qm-input"
+            value={sku}
+            onChange={(event) => {
+              setSku(event.target.value);
+              setFeedback(null);
+            }}
+            disabled={busy}
+            required
+            data-testid="plan-top-up-sku"
+          />
+        </div>
+        <Button
+          type="submit"
+          disabled={!sku.trim()}
+          busy={busy}
+          busyText="正在检查"
+          testId="plan-top-up-button"
+        >
+          检查
+        </Button>
+      </form>
+      {feedback ? (
+        <Alert tone={feedback.ok ? "success" : "danger"} testId="plan-top-up-feedback">
+          {feedback.message}
+        </Alert>
+      ) : null}
+    </section>
   );
 }
 
@@ -162,10 +221,15 @@ function PlanBody({ plan }: { plan: Plan }) {
           上一张单 {plan.last_rejection.po_no} 被驳回，原因：{plan.last_rejection.reason}
         </Alert>
       ) : null}
-      {hasLines && !plan.meets_moa ? <MoaNotReachable plan={plan} /> : null}
+      {!plan.moa ? (
+        <Alert tone="warning" testId="plan-missing-moa">
+          这家供应商未配置当前生效的起订额，暂时不能生成采购单草稿。
+        </Alert>
+      ) : null}
+      {plan.moa && hasLines && !plan.meets_moa ? <MoaNotReachable plan={plan} /> : null}
       <ExcludedList plan={plan} />
       {hasLines ? <PlanLinesTable lines={plan.lines} /> : null}
-      {hasLines && plan.meets_moa ? (
+      {plan.moa && hasLines && plan.meets_moa ? (
         <>
           <PlanSummary plan={plan} />
           <GenerateDraft plan={plan} />
@@ -173,7 +237,7 @@ function PlanBody({ plan }: { plan: Plan }) {
       ) : null}
       {!hasLines ? (
         <section className="qm-section" data-testid="plan-no-lines">
-          <p>这家供应商今天没有需要补货的商品。</p>
+          {plan.moa ? <p>这家供应商今天没有需要补货的商品。</p> : null}
           <ul className="qm-list">
             {(plan.not_replenished ?? []).map((item) => (
               <li key={item.sku}>
@@ -184,6 +248,7 @@ function PlanBody({ plan }: { plan: Plan }) {
           </ul>
         </section>
       ) : null}
+      <TopUpCheck key={plan.supplier_id} supplierId={plan.supplier_id} />
     </>
   );
 }

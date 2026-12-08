@@ -18,7 +18,19 @@ export function errorText(cause: unknown, fallback = "操作没有完成，请�
   if (cause.code === "BELOW_MOA" && typeof cause.details.max_reducible_cny === "string") {
     return `改完后会低于起订额，最多只能减少 ${formatMoney(cause.details.max_reducible_cny)} 元`;
   }
-  if (cause.code === "QTY_INCREASE_NOT_ALLOWED") return "数量只能减少，不能增加";
+  if (cause.code === "QTY_INCREASE_NOT_ALLOWED") {
+    const violations = cause.details.violations;
+    const exceedsMax =
+      Array.isArray(violations) &&
+      violations.some(
+        (item: unknown) =>
+          typeof item === "object" &&
+          item !== null &&
+          "code" in item &&
+          item.code === "EXCEEDS_MAX_STOCK",
+      );
+    return exceedsMax ? "数量只能减少，不能增加；也会超过最高库存" : "数量只能减少，不能增加";
+  }
   return cause.message || fallback;
 }
 

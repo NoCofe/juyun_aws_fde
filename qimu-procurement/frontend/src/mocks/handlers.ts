@@ -108,6 +108,19 @@ const routes: [string, RegExp, Handler][] = [
   ],
   [
     "POST",
+    /^\/replenishment\/suppliers\/([^/]+)\/top-up-check$/,
+    (m, body) => {
+      const plan = mockPlans[decodeURIComponent(m[1])];
+      const sku = String(body.sku ?? "");
+      if (plan?.excluded.some((item) => item.sku === sku && item.reason_code === "DISCONTINUED"))
+        return fail(422, "DISCONTINUED_PRODUCT", "该商品已停产，不能用来凑单");
+      if (plan?.lines.some((line) => line.sku === sku && line.line_type === "TOP_UP"))
+        return json(200, {});
+      return fail(422, "NOT_TOP_UP_CANDIDATE", "该商品不适合用来凑单");
+    },
+  ],
+  [
+    "POST",
     /^\/purchase-orders\/drafts$/,
     (_m, body) => {
       const supplierId = String(body.supplier_id ?? "");
@@ -127,7 +140,11 @@ const routes: [string, RegExp, Handler][] = [
     () => {
       const items = Array.from(state.orders.values());
       const reminders = items
-        .filter((order) => order.status === "SUBMITTED" && order.lines_not_in_wms > 0)
+        .filter(
+          (order) =>
+            (order.status === "SUBMITTED" || order.status === "APPROVED") &&
+            order.lines_not_in_wms > 0,
+        )
         .map((order) => ({ po_no: order.po_no, lines_not_in_wms: order.lines_not_in_wms }));
       return json(200, { items, reminders });
     },
