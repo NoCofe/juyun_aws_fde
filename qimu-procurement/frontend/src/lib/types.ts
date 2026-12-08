@@ -1,0 +1,227 @@
+// 接口契约 C4 的数据结构（inception/contract-design/contract-summary.md 第 2 节、第 6 节）。
+// 金额、覆盖率在 JSON 中是字符串（精确小数），数量是整数，时间是带时区的 ISO 8601。
+
+export type Role = "buyer" | "manager" | "admin";
+
+export type MenuKey = "replenishment" | "my-orders" | "approvals" | "audit" | "simulation";
+
+export type OrderStatus =
+  "DRAFT" | "VOID" | "SUBMITTED" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "IN_WMS";
+
+export type VoidReason = "REPLACED" | "DATA_UPDATED";
+
+export type LineType = "REPLENISH" | "TOP_UP";
+
+export type NotReplenishedReason = "ON_ORDER_SUFFICIENT" | "SYSTEM_PO_IN_TRANSIT" | "DISCONTINUED";
+
+export type MoaOption = "WAIT_NEXT_DAY" | "NEGOTIATE_WAIVER" | "REPORT_RISK";
+
+export type NextAction = "VIEW_PLAN" | "VIEW_OPTIONS" | "VIEW_DRAFT";
+
+export type AuditAction =
+  | "GENERATED"
+  | "MODIFIED"
+  | "VOIDED"
+  | "CONFIRMED_SUBMITTED"
+  | "CONFIRMED_PENDING"
+  | "APPROVED"
+  | "REJECTED"
+  | "IN_WMS";
+
+export type DraftInvalidReason =
+  "VOID" | "NOT_LATEST" | "STALE_VERSION" | "DATA_RESYNCED" | "EXCEEDS_MAX" | "BELOW_MOA";
+
+/** 金额字符串，保留 2 位小数，例如 "8060.00" */
+export type MoneyString = string;
+
+export interface User {
+  user_id: string;
+  name: string;
+  role: Role;
+  menus?: string[];
+}
+
+export interface LoginResponse {
+  token: string;
+  user: User;
+}
+
+export interface Moa {
+  moa_cny: MoneyString;
+  effective_from: string;
+}
+
+export interface PlanLine {
+  sku: string;
+  product_name: string;
+  line_type: LineType;
+  qty: number;
+  unit_cost_cny: MoneyString;
+  amount_cny: MoneyString;
+  cover_ratio: string;
+  reason: string;
+  room_qty?: number;
+}
+
+export interface DraftRef {
+  po_no: string;
+  version: number;
+}
+
+export interface SupplierSummary {
+  supplier_id: string;
+  supplier_name: string;
+  moa: Moa;
+  next_moa: Moa | null;
+  total_cny: MoneyString;
+  meets_moa: boolean;
+  gap_cny: MoneyString;
+  needs_approval: boolean;
+  next_action: NextAction;
+  draft: DraftRef | null;
+}
+
+export interface NotReplenished {
+  supplier_id: string;
+  sku: string;
+  product_name: string;
+  reason_code: NotReplenishedReason | string;
+  po_nos: string[];
+  reason: string;
+}
+
+export interface MoaApplied {
+  supplier_id: string;
+  supplier_name: string;
+  moa: Moa;
+  next_moa: Moa | null;
+}
+
+export interface Overview {
+  check_date: string;
+  data_synced_at: string;
+  data_stale: boolean;
+  suppliers: SupplierSummary[];
+  not_replenished: NotReplenished[];
+  moas_applied?: MoaApplied[];
+}
+
+export interface ExcludedProduct {
+  sku: string;
+  product_name: string;
+  reason_code: string;
+}
+
+export interface Plan {
+  supplier_id: string;
+  supplier_name: string;
+  check_date: string;
+  data_synced_at: string;
+  data_stale: boolean;
+  moa: Moa;
+  next_moa: Moa | null;
+  lines: PlanLine[];
+  total_cny: MoneyString;
+  meets_moa: boolean;
+  gap_cny: MoneyString;
+  needs_approval: boolean;
+  options: MoaOption[];
+  excluded: ExcludedProduct[];
+  last_rejection: { po_no: string; reason: string } | null;
+  not_replenished?: NotReplenished[];
+}
+
+export interface OrderLine extends PlanLine {
+  suggested_qty: number;
+  in_wms: boolean;
+  removable: boolean;
+}
+
+export interface Order {
+  po_no: string;
+  supplier_id: string;
+  supplier_name: string;
+  buyer_id: string;
+  buyer_name?: string;
+  approver_name?: string | null;
+  check_date: string;
+  status: OrderStatus;
+  version: number;
+  suggested_total_cny: MoneyString;
+  current_total_cny: MoneyString;
+  decision_amount_cny: MoneyString;
+  moa: Moa;
+  max_reducible_cny?: MoneyString | null;
+  data_synced_at: string;
+  lines: OrderLine[];
+  lines_not_in_wms: number;
+  void_reason: VoidReason | null;
+  rejection_reason: string | null;
+  created_at: string;
+  confirmed_at: string | null;
+  decided_at: string | null;
+}
+
+export interface OrderReminder {
+  po_no: string;
+  lines_not_in_wms: number;
+}
+
+export interface OrderList {
+  items: Order[];
+  reminders: OrderReminder[];
+}
+
+export interface PendingApprovals {
+  items: Order[];
+}
+
+export interface AuditEvent {
+  event_id: string;
+  po_no: string;
+  action: AuditAction;
+  actor_id: string;
+  actor_name?: string;
+  occurred_at: string;
+  suggested_total_cny: MoneyString;
+  current_total_cny: MoneyString;
+  decision_amount_cny: MoneyString;
+  data_synced_at: string;
+  moa: Moa;
+  reason: string | null;
+}
+
+export interface AuditList {
+  items: AuditEvent[];
+}
+
+export interface SimulationState {
+  check_date: string;
+  data_synced_at: string;
+}
+
+export interface SimulationSyncResult {
+  voided_drafts?: number;
+}
+
+export interface UpdateLinesRequest {
+  version: number;
+  lines?: { sku: string; qty: number }[];
+  remove?: string[];
+}
+
+export interface WmsPoLineImport {
+  source_ref: string;
+  sku: string;
+  qty: number;
+  wms_po_id?: string;
+}
+
+/** 统一错误格式 {"error": {"code", "message", "details"}} */
+export interface ErrorBody {
+  error: {
+    code: string;
+    message: string;
+    details?: Record<string, unknown>;
+  };
+}

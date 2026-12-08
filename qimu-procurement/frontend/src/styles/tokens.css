@@ -1,0 +1,57 @@
+/* 宜家风格设计变量（见 ideation/rough-mockups/wireframes.md 第 1 节） */
+:root {
+  /* 品牌色 */
+  --qm-blue: #0058a3;
+  --qm-blue-dark: #004f93;
+  --qm-yellow: #ffdb00;
+
+  /* 文字 */
+  --qm-text: #111111;
+  --qm-text-secondary: #484848;
+  --qm-text-on-blue: #ffffff;
+
+  /* 背景和边框 */
+  --qm-bg: #ffffff;
+  --qm-bg-subtle: #f5f5f5;
+  --qm-bg-muted: #e9e9e9;
+  --qm-border: #dfdfdf;
+  --qm-border-strong: #111111;
+
+  /* 状态色（对比度不低于 4.5:1，状态同时显示图标和文字） */
+  --qm-success: #0a7b2e;
+  --qm-success-bg: #e8f5ec;
+  --qm-warning: #a34a00;
+  --qm-warning-bg: #fff3e5;
+  --qm-danger: #c4171f;
+  --qm-danger-bg: #fdecec;
+  --qm-info: #0058a3;
+  --qm-info-bg: #e6f0f8;
+  --qm-muted: #5c5c5c;
+  --qm-muted-bg: #efefef;
+
+  /* 间距 */
+  --qm-space-1: 4px;
+  --qm-space-2: 8px;
+  --qm-space-3: 16px;
+  --qm-space-4: 24px;
+  --qm-space-5: 32px;
+  --qm-space-6: 48px;
+
+  /* 圆角 */
+  --qm-radius-sm: 4px;
+  --qm-radius-md: 8px;
+  --qm-radius-lg: 16px;
+  --qm-radius-pill: 999px;
+
+  /* 字号四级：页面标题、卡片标题、正文、注释 */
+  --qm-font-title: 32px;
+  --qm-font-card-title: 20px;
+  --qm-font-body: 16px;
+  --qm-font-note: 13px;
+
+  --qm-font-family:
+    "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+
+  --qm-content-max-width: 1280px;
+  --qm-focus-ring: 0 0 0 3px #ffffff, 0 0 0 5px var(--qm-blue);
+}
