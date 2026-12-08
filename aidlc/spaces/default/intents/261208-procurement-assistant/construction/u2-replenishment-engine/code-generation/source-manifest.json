@@ -1,0 +1,16 @@
+{
+  "stage": "code-generation",
+  "unit": "u2-replenishment-engine",
+  "version": 1,
+  "writes": [
+    { "path": "qimu-procurement/backend/app/engine/__init__.py" },
+    { "path": "qimu-procurement/backend/app/engine/types.py" },
+    { "path": "qimu-procurement/backend/app/engine/rules.py" },
+    { "path": "qimu-procurement/backend/app/engine/planner.py" },
+    { "path": "qimu-procurement/backend/tests/engine/__init__.py" },
+    { "path": "qimu-procurement/backend/tests/engine/fixtures.py" },
+    { "path": "qimu-procurement/backend/tests/engine/test_smoke.py" },
+    { "path": "qimu-procurement/backend/tests/engine/test_rules.py" },
+    { "path": "qimu-procurement/backend/tests/engine/test_planner.py" }
+  ]
+}

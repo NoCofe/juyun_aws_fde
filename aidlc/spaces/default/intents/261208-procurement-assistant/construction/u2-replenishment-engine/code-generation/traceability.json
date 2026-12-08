@@ -1,0 +1,43 @@
+{
+  "stage": "code-generation",
+  "unit": "u2-replenishment-engine",
+  "upstream_ids": [
+    "FR2.1",
+    "FR2.2",
+    "FR2.3",
+    "FR2.4",
+    "FR2.5",
+    "FR2.6",
+    "FR2.7",
+    "FR2.8",
+    "FR2.9",
+    "FR2.10",
+    "FR2.11",
+    "FR3.3",
+    "FR3.4",
+    "FR4.1",
+    "FR4.2",
+    "FR10.4",
+    "FR14.3"
+  ],
+  "coverage": [
+    { "id": "FR2.1", "status": "OK", "target": "qimu-procurement/backend/app/engine/rules.py" },
+    { "id": "FR2.2", "status": "OK", "target": "qimu-procurement/backend/app/engine/rules.py" },
+    { "id": "FR2.3", "status": "OK", "target": "qimu-procurement/backend/app/engine/planner.py" },
+    { "id": "FR2.4", "status": "OK", "target": "qimu-procurement/backend/app/engine/rules.py" },
+    { "id": "FR2.5", "status": "OK", "target": "qimu-procurement/backend/app/engine/planner.py" },
+    { "id": "FR2.6", "status": "OK", "target": "qimu-procurement/backend/app/engine/planner.py" },
+    { "id": "FR2.7", "status": "OK", "target": "qimu-procurement/backend/app/engine/planner.py" },
+    { "id": "FR2.8", "status": "OK", "target": "qimu-procurement/backend/app/engine/planner.py" },
+    { "id": "FR2.9", "status": "OK", "target": "qimu-procurement/backend/app/engine/rules.py" },
+    { "id": "FR2.10", "status": "OK", "target": "qimu-procurement/backend/app/engine/rules.py" },
+    { "id": "FR2.11", "status": "OK", "target": "qimu-procurement/backend/tests/engine/test_planner.py" },
+    { "id": "FR3.3", "status": "OK", "target": "qimu-procurement/backend/app/engine/planner.py" },
+    { "id": "FR3.4", "status": "OK", "target": "qimu-procurement/backend/app/engine/rules.py" },
+    { "id": "FR4.1", "status": "OK", "target": "qimu-procurement/backend/app/engine/planner.py" },
+    { "id": "FR4.2", "status": "OK", "target": "qimu-procurement/backend/tests/engine/test_planner.py" },
+    { "id": "FR10.4", "status": "OK", "target": "qimu-procurement/backend/app/engine/rules.py" },
+    { "id": "FR14.3", "status": "OK", "target": "qimu-procurement/backend/tests/engine/test_planner.py" }
+  ],
+  "reverse": []
+}

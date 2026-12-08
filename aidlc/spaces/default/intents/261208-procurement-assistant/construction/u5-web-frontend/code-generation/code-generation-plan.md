@@ -19,12 +19,12 @@ U5 与 U1、U2 同时开发，后端未就绪。页面按契约 C4 的结构开�
 
 ## 步骤
 
-- [ ] Step 1：项目结构：运行 `npx create-next-app@latest qimu-procurement/frontend --typescript --eslint --app --src-dir --no-tailwind --import-alias "@/*" --use-npm`；`next.config.ts` 配置 `/api/:path*` 转发到 `QM_BACKEND_URL`（默认 `http://127.0.0.1:8000`）；`.env.example`；加入 Prettier 配置。
-- [ ] Step 2：测试运行器：安装 vitest、@vitejs/plugin-react、jsdom、@testing-library/react、@testing-library/jest-dom；`vitest.config.ts`；`package.json` 增加 `test`（`vitest run`）、`typecheck`（`tsc --noEmit`）脚本；运行 `unit-test-instructions.md` 中的命令。
-- [ ] Step 3：宜家风格设计基础：`src/styles/tokens.css`（宜家蓝 #0058A3、宜家黄 #FFDB00、正文 #111111、次要 #484848、状态色、间距 4/8/16/24/32/48、圆角、字号四级）、全局样式、内容最大宽度 1280px、胶囊形按钮、卡片、表格、焦点框；`src/components/` 的 TopNav（按角色菜单）、Button、Card、StatusBadge（图标加文字）、Money、Table、Dialog（焦点在框内、Esc 关闭）、Alert、Skeleton、EmptyState、ErrorState、ForbiddenState。（NFR6、NFR7）
-- [ ] Step 4：接口客户端：`src/lib/api.ts`（`fetch` 封装，`credentials: "include"`，写请求 `Content-Type: application/json`，解析统一错误格式成 `ApiError`，401 跳转登录）；`src/lib/types.ts`（按契约 C4 的 schema：User、Overview、Plan、Order、AuditEvent 等）；`src/lib/labels.ts`（状态、行类型、作废原因、不补货原因、三个选项的中文）；`src/lib/format.ts`（金额字符串显示千分位）；`src/mocks/`（示例数据）。（C4）
-- [ ] Step 5：为 Step 3、Step 4 写并运行测试：金额格式、状态标签有文字和图标、错误解析。
-- [ ] Step 6：页面：
+- [x] Step 1：项目结构：运行 `npx create-next-app@latest qimu-procurement/frontend --typescript --eslint --app --src-dir --no-tailwind --import-alias "@/*" --use-npm`；`next.config.ts` 配置 `/api/:path*` 转发到 `QM_BACKEND_URL`（默认 `http://127.0.0.1:8000`）；`.env.example`；加入 Prettier 配置。
+- [x] Step 2：测试运行器：安装 vitest、@vitejs/plugin-react、jsdom、@testing-library/react、@testing-library/jest-dom；`vitest.config.ts`；`package.json` 增加 `test`（`vitest run`）、`typecheck`（`tsc --noEmit`）脚本；运行 `unit-test-instructions.md` 中的命令。
+- [x] Step 3：宜家风格设计基础：`src/styles/tokens.css`（宜家蓝 #0058A3、宜家黄 #FFDB00、正文 #111111、次要 #484848、状态色、间距 4/8/16/24/32/48、圆角、字号四级）、全局样式、内容最大宽度 1280px、胶囊形按钮、卡片、表格、焦点框；`src/components/` 的 TopNav（按角色菜单）、Button、Card、StatusBadge（图标加文字）、Money、Table、Dialog（焦点在框内、Esc 关闭）、Alert、Skeleton、EmptyState、ErrorState、ForbiddenState。（NFR6、NFR7）
+- [x] Step 4：接口客户端：`src/lib/api.ts`（`fetch` 封装，`credentials: "include"`，写请求 `Content-Type: application/json`，解析统一错误格式成 `ApiError`，401 跳转登录）；`src/lib/types.ts`（按契约 C4 的 schema：User、Overview、Plan、Order、AuditEvent 等）；`src/lib/labels.ts`（状态、行类型、作废原因、不补货原因、三个选项的中文）；`src/lib/format.ts`（金额字符串显示千分位）；`src/mocks/`（示例数据）。（C4）
+- [x] Step 5：为 Step 3、Step 4 写并运行测试：金额格式、状态标签有文字和图标、错误解析。
+- [x] Step 6：页面：
   - S0 `/login`：账号密码、错误提示、登录后按角色进入首页（FR1.1、FR1.2）
   - S1 `/replenishment`：数据截至时间、过期提示、供应商卡片（合计、起订额和下一条、状态、需经理审批标签、下一步按钮）、今天不补货的商品及原因（FR3.1–FR3.4）
   - S2 `/replenishment/[supplierId]`：方案表（类型、理由）、生成草稿按钮、凑不够时显示差额和三个选项且无生成按钮、停产商品置灰标注、上一张单的驳回原因（FR4.1、FR4.3、FR2.8、FR5.1、FR5.2、FR5.6）
@@ -34,9 +34,9 @@ U5 与 U1、U2 同时开发，后端未就绪。页面按契约 C4 的结构开�
   - S6 `/audit`：按单号查询审计记录（FR12.2）
   - S7 `/simulation`：当前同步时间和检查日、模拟同步、设置检查日、导入 WMS 行（外部单号、商品、数量）、恢复初始数据确认（FR13）
   - 每个页面有加载、空、错误、没有权限状态；交互元素加 `data-testid`。
-- [ ] Step 7：为 Step 6 写并运行测试：登录页渲染和错误提示、补货卡片渲染状态和按钮、数量输入不能超过建议数量。
-- [ ] Step 8：检查：运行 `npm --prefix qimu-procurement/frontend run lint`、`npm --prefix qimu-procurement/frontend run typecheck`、Prettier 格式化；`qimu-procurement/frontend/README.md`（安装、环境变量、`npm run dev`）。
-- [ ] Step 9：写 `code-summary.md`、`source-manifest.json`、`traceability.json`。
+- [x] Step 7：为 Step 6 写并运行测试：登录页渲染和错误提示、补货卡片渲染状态和按钮、数量输入不能超过建议数量。
+- [x] Step 8：检查：运行 `npm --prefix qimu-procurement/frontend run lint`、`npm --prefix qimu-procurement/frontend run typecheck`、Prettier 格式化；`qimu-procurement/frontend/README.md`（安装、环境变量、`npm run dev`）。
+- [x] Step 9：写 `code-summary.md`、`source-manifest.json`、`traceability.json`。
 
 ## 测试说明
 

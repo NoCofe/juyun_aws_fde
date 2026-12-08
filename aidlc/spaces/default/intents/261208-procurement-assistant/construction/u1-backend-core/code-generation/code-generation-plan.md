@@ -20,10 +20,10 @@ U1 负责 `pyproject.toml`、`app/__init__.py`、`tests/__init__.py`、`tests/co
 
 ## 步骤
 
-- [ ] Step 1：项目结构和配置：`qimu-procurement/backend/pyproject.toml`（Python 3.12；依赖 fastapi、uvicorn、sqlalchemy 2、alembic、pydantic 2、pydantic-settings、httpx；开发依赖 pytest、ruff、mypy；pytest 的 `pythonpath=["."]`、`--basetemp=.pytest-tmp`，ruff 和 mypy 配置），运行 `uv sync --project qimu-procurement/backend` 安装；`app/__init__.py`；`app/core/config.py`（从环境变量读取：`QM_DATABASE_URL`，默认 `qimu-procurement/backend/.data/qimu.db` 的 SQLite；`QM_SEED_DIR`，默认工作区 `test-data/`；`QM_DEMO_PASSWORD`，测试账号初始密码，必填；`QM_SESSION_HOURS`，默认 12）；`.env.example`；`.gitignore` 增加 `.data/`、`.pytest-tmp/`、`.venv/`。（NFR1）
-- [ ] Step 2：测试运行器：`tests/__init__.py`、`tests/conftest.py`（每个测试用独立的 SQLite 文件、设置 `QM_DEMO_PASSWORD`、提供 FastAPI `TestClient`），运行 `unit-test-instructions.md` 中的命令。
-- [ ] Step 3：公共基础：`app/core/errors.py` 的 `AppError`（http_status、code、message、details）和全局错误处理，输出 `{"error": {...}}`；FastAPI 校验错误转 400；写请求非 `application/json` 返回 400（契约补充规则）；`app/main.py` 创建应用、挂接路由 `app.include_router(<module>.api.router, prefix="/api/v1")`。（C2、NFR5）
-- [ ] Step 4：数据模型和迁移：`app/db/base.py`（`Base`）、`app/db/session.py`（引擎、`get_db` 依赖）；`migrations/` 的 Alembic 环境，`version_locations` 按单元分子目录（`migrations/versions/u1/`，U3 以后新增 `migrations/versions/u3/`）；U1 的表和字段：
+- [x] Step 1：项目结构和配置：`qimu-procurement/backend/pyproject.toml`（Python 3.12；依赖 fastapi、uvicorn、sqlalchemy 2、alembic、pydantic 2、pydantic-settings、httpx；开发依赖 pytest、ruff、mypy；pytest 的 `pythonpath=["."]`、`--basetemp=.pytest-tmp`，ruff 和 mypy 配置），运行 `uv sync --project qimu-procurement/backend` 安装；`app/__init__.py`；`app/core/config.py`（从环境变量读取：`QM_DATABASE_URL`，默认 `qimu-procurement/backend/.data/qimu.db` 的 SQLite；`QM_SEED_DIR`，默认工作区 `test-data/`；`QM_DEMO_PASSWORD`，测试账号初始密码，必填；`QM_SESSION_HOURS`，默认 12）；`.env.example`；`.gitignore` 增加 `.data/`、`.pytest-tmp/`、`.venv/`。（NFR1）
+- [x] Step 2：测试运行器：`tests/__init__.py`、`tests/conftest.py`（每个测试用独立的 SQLite 文件、设置 `QM_DEMO_PASSWORD`、提供 FastAPI `TestClient`），运行 `unit-test-instructions.md` 中的命令。
+- [x] Step 3：公共基础：`app/core/errors.py` 的 `AppError`（http_status、code、message、details）和全局错误处理，输出 `{"error": {...}}`；FastAPI 校验错误转 400；写请求非 `application/json` 返回 400（契约补充规则）；`app/main.py` 创建应用、挂接路由 `app.include_router(<module>.api.router, prefix="/api/v1")`。（C2、NFR5）
+- [x] Step 4：数据模型和迁移：`app/db/base.py`（`Base`）、`app/db/session.py`（引擎、`get_db` 依赖）；`migrations/` 的 Alembic 环境，`version_locations` 按单元分子目录（`migrations/versions/u1/`，U3 以后新增 `migrations/versions/u3/`）；U1 的表和字段：
   - `app_user`：user_id（主键）、name、role（buyer、manager、admin）、title、password_hash、active、created_at（FR1.1、FR1.2）
   - `session`：session_id（主键）、token_hash、user_id、created_at、expires_at（FR1.1、FR1.6）
   - `supplier`：supplier_id（主键）、supplier_name、category、buyer_id（FR1.3）
@@ -35,15 +35,15 @@ U1 负责 `pyproject.toml`、`app/__init__.py`、`tests/__init__.py`、`tests/co
   - `sync_log`：source_system（主键）、synced_at、updated_by（FR3.2、FR13.1）
   - `check_date`：id（主键）、check_date（FR10.4、ADR-005）
   - 初始迁移 `migrations/versions/u1/0001_core.py`。
-- [ ] Step 5：为 Step 4 写并运行测试：建表后表齐全；金额字段读回仍为 `Decimal`。
-- [ ] Step 6：数据导入和恢复：`app/seed/loader.py`：按 `test-data/data-requirements.md` 读取 `test-data/data/`；不存在时读 `test-data/data 2/` 并做映射（`check_date` 列当 `snapshot_date`，`warehouse_id` 默认 `DC01`，`buyers.csv` 按编号前缀 B、M 映射 buyer、manager，`title` 取原 role 列，预置 admin，SyncLog 三行初始 `2026-12-07T06:00:00+08:00`，检查日初始 `2026-12-07`）；4 个账号密码用 `QM_DEMO_PASSWORD` 做 PBKDF2-SHA256 哈希；`reset_initial_data()` 删除并重建全部已登记的表（包括以后 U3 的表）再导入；命令行入口 `python -m app.seed reset`。（FR14.1–FR14.3、FR13.3）
-- [ ] Step 7：为 Step 6 写并运行测试：导入后行数（23 商品、6 供应商、7 起订额、23 库存、4 WMS 行、4 用户、3 同步记录）、关键值（P0405 停产、S05 归 B02）；恢复后数据回到初始状态。
-- [ ] Step 8：主数据查询：`app/masterdata/service.py` 实现契约 C2 的全部函数：`get_check_date`、`get_data_synced_at`（三行最早）、`list_suppliers_for_buyer`、`get_supplier`、`list_products`、`list_moas`、`get_inventory`、`wms_open_on_order`（按商品合计 OPEN 行）、`wms_lines_by_source_ref`、`get_sales_28d`、`set_sync_time`（三行同时设置）、`set_check_date`、`insert_wms_po_line`（status 默认 OPEN；supplier_id 按商品查出；wms_po_id 缺省生成 `PO-SIM-NNNN`）、`reset_initial_data`。（C2、FR10.2、FR10.4、FR13.1、FR13.2）
-- [ ] Step 9：为 Step 8 写并运行测试：OPEN 在途合计（P0105=10、P0601=20）；导入一行后合计增加；同步时间取最早一行；检查日不随同步时间变化。
-- [ ] Step 10：账号与权限：`app/identity/`：`security.py`（PBKDF2 哈希和校验、会话令牌生成，只保存令牌哈希）；`service.py`（`authenticate`、`create_session`、`resolve_session`、`can_access_supplier`、`require_role`）；`deps.py`（`current_user` 依赖：读取 Cookie `qm_session` 或 `Authorization: Bearer`，过期或无效抛 401）；`api.py` 的 `router`：`POST /auth/login`（设置 Cookie：HttpOnly、SameSite=Lax、Path=/；返回 token 和 user，含按角色的 menus）、`POST /auth/logout`、`GET /auth/me`。（FR1.1、FR1.3、FR1.5、FR1.6、FR11.2、NFR1、C4）
-- [ ] Step 11：为 Step 10 写并运行测试：登录成功（Cookie 和 Bearer 都能访问 `/auth/me`）、密码错误 401、未登录 401、退出后会话失效、B01 能访问 S01 不能访问 S05、非 JSON 写请求 400、错误响应格式。
-- [ ] Step 12：本地启动说明和检查：`qimu-procurement/backend/README.md`（安装、设置 `QM_DEMO_PASSWORD`、`python -m app.seed reset`、`uvicorn app.main:app --reload`）；运行 `ruff format`、`ruff check`、`mypy app`。
-- [ ] Step 13：写 `code-summary.md`、`source-manifest.json`、`traceability.json`。
+- [x] Step 5：为 Step 4 写并运行测试：建表后表齐全；金额字段读回仍为 `Decimal`。
+- [x] Step 6：数据导入和恢复：`app/seed/loader.py`：按 `test-data/data-requirements.md` 读取 `test-data/data/`；不存在时读 `test-data/data 2/` 并做映射（`check_date` 列当 `snapshot_date`，`warehouse_id` 默认 `DC01`，`buyers.csv` 按编号前缀 B、M 映射 buyer、manager，`title` 取原 role 列，预置 admin，SyncLog 三行初始 `2026-12-07T06:00:00+08:00`，检查日初始 `2026-12-07`）；4 个账号密码用 `QM_DEMO_PASSWORD` 做 PBKDF2-SHA256 哈希；`reset_initial_data()` 删除并重建全部已登记的表（包括以后 U3 的表）再导入；命令行入口 `python -m app.seed reset`。（FR14.1–FR14.3、FR13.3）
+- [x] Step 7：为 Step 6 写并运行测试：导入后行数（23 商品、6 供应商、7 起订额、23 库存、4 WMS 行、4 用户、3 同步记录）、关键值（P0405 停产、S05 归 B02）；恢复后数据回到初始状态。
+- [x] Step 8：主数据查询：`app/masterdata/service.py` 实现契约 C2 的全部函数：`get_check_date`、`get_data_synced_at`（三行最早）、`list_suppliers_for_buyer`、`get_supplier`、`list_products`、`list_moas`、`get_inventory`、`wms_open_on_order`（按商品合计 OPEN 行）、`wms_lines_by_source_ref`、`get_sales_28d`、`set_sync_time`（三行同时设置）、`set_check_date`、`insert_wms_po_line`（status 默认 OPEN；supplier_id 按商品查出；wms_po_id 缺省生成 `PO-SIM-NNNN`）、`reset_initial_data`。（C2、FR10.2、FR10.4、FR13.1、FR13.2）
+- [x] Step 9：为 Step 8 写并运行测试：OPEN 在途合计（P0105=10、P0601=20）；导入一行后合计增加；同步时间取最早一行；检查日不随同步时间变化。
+- [x] Step 10：账号与权限：`app/identity/`：`security.py`（PBKDF2 哈希和校验、会话令牌生成，只保存令牌哈希）；`service.py`（`authenticate`、`create_session`、`resolve_session`、`can_access_supplier`、`require_role`）；`deps.py`（`current_user` 依赖：读取 Cookie `qm_session` 或 `Authorization: Bearer`，过期或无效抛 401）；`api.py` 的 `router`：`POST /auth/login`（设置 Cookie：HttpOnly、SameSite=Lax、Path=/；返回 token 和 user，含按角色的 menus）、`POST /auth/logout`、`GET /auth/me`。（FR1.1、FR1.3、FR1.5、FR1.6、FR11.2、NFR1、C4）
+- [x] Step 11：为 Step 10 写并运行测试：登录成功（Cookie 和 Bearer 都能访问 `/auth/me`）、密码错误 401、未登录 401、退出后会话失效、B01 能访问 S01 不能访问 S05、非 JSON 写请求 400、错误响应格式。
+- [x] Step 12：本地启动说明和检查：`qimu-procurement/backend/README.md`（安装、设置 `QM_DEMO_PASSWORD`、`python -m app.seed reset`、`uvicorn app.main:app --reload`）；运行 `ruff format`、`ruff check`、`mypy app`。
+- [x] Step 13：写 `code-summary.md`、`source-manifest.json`、`traceability.json`。
 
 ## Assumptions
 

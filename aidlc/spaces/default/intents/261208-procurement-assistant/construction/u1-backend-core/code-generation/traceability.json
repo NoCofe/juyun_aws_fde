@@ -1,0 +1,29 @@
+{
+  "stage": "code-generation",
+  "unit": "u1-backend-core",
+  "upstream_ids": [
+    "FR1.1",
+    "FR1.3",
+    "FR1.5",
+    "FR1.6",
+    "FR10.2",
+    "FR10.4",
+    "FR11.2",
+    "FR14.1",
+    "FR14.2",
+    "FR14.3"
+  ],
+  "coverage": [
+    { "id": "FR1.1", "status": "OK", "target": "qimu-procurement/backend/app/identity/api.py" },
+    { "id": "FR1.3", "status": "OK", "target": "qimu-procurement/backend/app/identity/service.py" },
+    { "id": "FR1.5", "status": "OK", "target": "qimu-procurement/backend/app/identity/service.py" },
+    { "id": "FR1.6", "status": "OK", "target": "qimu-procurement/backend/app/identity/deps.py" },
+    { "id": "FR10.2", "status": "OK", "target": "qimu-procurement/backend/app/masterdata/service.py" },
+    { "id": "FR10.4", "status": "OK", "target": "qimu-procurement/backend/app/masterdata/service.py" },
+    { "id": "FR11.2", "status": "OK", "target": "qimu-procurement/backend/app/identity/service.py" },
+    { "id": "FR14.1", "status": "OK", "target": "qimu-procurement/backend/app/seed/loader.py" },
+    { "id": "FR14.2", "status": "OK", "target": "qimu-procurement/backend/app/seed/loader.py" },
+    { "id": "FR14.3", "status": "OK", "target": "qimu-procurement/backend/tests/masterdata/test_seed.py" }
+  ],
+  "reverse": []
+}

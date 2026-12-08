@@ -19,15 +19,15 @@ U2 与 U1、U5 同时开发，副本里没有 U1 的 `pyproject.toml`、`app/__i
 
 ## 步骤
 
-- [ ] Step 1：创建 `qimu-procurement/backend/app/engine/__init__.py`（导出 `compute` 和数据类型）。（C1）
-- [ ] Step 2：确认测试命令可运行：创建 `qimu-procurement/backend/tests/engine/__init__.py` 和一个最小冒烟测试，运行 `unit-test-instructions.md` 中的命令。
-- [ ] Step 3：实现 `app/engine/types.py`：数据类 `EngineInput`、`SupplierInput`、`MoaInput`、`ProductInput`、`SystemOnOrder`、`EngineOutput`、`SupplierPlan`、`MoaApplied`、`PlanLine`、`ExcludedProduct`、`NotReplenished`、`SupplierMoaInfo`（`moas_applied` 的元素：supplier_id、supplier_name、moa、next_moa），字段与契约 C1 和第 6 节补充规则一致；金额和覆盖率用 `Decimal`。（C1、FR2.11、NFR2）
-- [ ] Step 4：实现 `app/engine/rules.py` 的基础函数：在途合计（WMS 在途 + 本系统在途，R-14）、是否需要补货（R-01，停产不补，R-09）、补货量（R-02）、补货空间、覆盖率（四舍五入 4 位，ROUND_HALF_UP，R-06）、起订额选取（生效日期不晚于检查日的最新一条，以及检查日之后的下一条，R-04）、数据是否过期（同步时间早于检查日 06:00 +08:00，R-15）。（FR2.1、FR2.2、FR2.4、FR2.9、FR2.10、FR3.4、FR10.4）
-- [ ] Step 5：为 Step 4 写并运行测试：补货判断（含等于最低库存时补，P0202）、补货量、在途合并、覆盖率取整、起订额选取（北岸布艺检查日 2026-12-07 取 8,000、下一条 9,000）、过期判断。
-- [ ] Step 6：实现 `app/engine/planner.py`：每家供应商出方案（R-03）；合计不够起订额时选凑单候选（在售、当天不补、补货空间 > 0、近 28 天有销量，R-05），按覆盖率升序、销量降序、商品编码升序排序（R-06），逐个加「补货空间」与「补足差额所需件数（向上取整）」中较小者，凑够即停（R-07）；候选加满仍不够时给出差额和三个选项、不出方案（R-08）；停产商品放 `excluded`；每行类型（`REPLENISH`、`TOP_UP`）和中文理由（例如「受最高库存限制只能加 16 件」）；不补货原因按契约判断条件输出 `ON_ORDER_SUFFICIENT`、`SYSTEM_PO_IN_TRANSIT`（带单号和中文原因「已有采购单 QM-xxxx 在途」）；`moas_applied` 覆盖输入中的每家供应商；入口 `compute()`。（FR2.3、FR2.5–FR2.8、FR3.3、FR4.1、FR4.2）
-- [ ] Step 7：为 Step 6 写并运行测试：测试辅助模块 `tests/engine/fixtures.py` 读取 CSV（优先 `test-data/data/`，不存在时读 `test-data/data 2/`；库存文件和日期列名按两种格式处理；同步时间默认 `2026-12-07T06:00:00+08:00`），组装 `EngineInput`；逐家对照 `test-data/answer_key/expected_po_lines.csv`（14 行：商品、类型「触发」对应 `REPLENISH`、数量、单价、金额、覆盖率）和 `expected_po_summary.csv`（6 行：触发合计、合计、差额、是否达标）；明光灯饰差 3,570 且不出方案、水晶吊灯在 `excluded`；不粘炒锅为 `ON_ORDER_SUFFICIENT`；给北岸布艺加本系统在途后为 `SYSTEM_PO_IN_TRANSIT` 并带单号；凑单后超出起订额的金额小于最后加入商品的单价；同样输入两次结果相同。
-- [ ] Step 8：运行 `ruff format`、`ruff check`（经 `uv run --no-project --with ruff`）检查本单元目录。
-- [ ] Step 9：写 `code-summary.md`、`source-manifest.json`、`traceability.json`。
+- [x] Step 1：创建 `qimu-procurement/backend/app/engine/__init__.py`（导出 `compute` 和数据类型）。（C1）
+- [x] Step 2：确认测试命令可运行：创建 `qimu-procurement/backend/tests/engine/__init__.py` 和一个最小冒烟测试，运行 `unit-test-instructions.md` 中的命令。
+- [x] Step 3：实现 `app/engine/types.py`：数据类 `EngineInput`、`SupplierInput`、`MoaInput`、`ProductInput`、`SystemOnOrder`、`EngineOutput`、`SupplierPlan`、`MoaApplied`、`PlanLine`、`ExcludedProduct`、`NotReplenished`、`SupplierMoaInfo`（`moas_applied` 的元素：supplier_id、supplier_name、moa、next_moa），字段与契约 C1 和第 6 节补充规则一致；金额和覆盖率用 `Decimal`。（C1、FR2.11、NFR2）
+- [x] Step 4：实现 `app/engine/rules.py` 的基础函数：在途合计（WMS 在途 + 本系统在途，R-14）、是否需要补货（R-01，停产不补，R-09）、补货量（R-02）、补货空间、覆盖率（四舍五入 4 位，ROUND_HALF_UP，R-06）、起订额选取（生效日期不晚于检查日的最新一条，以及检查日之后的下一条，R-04）、数据是否过期（同步时间早于检查日 06:00 +08:00，R-15）。（FR2.1、FR2.2、FR2.4、FR2.9、FR2.10、FR3.4、FR10.4）
+- [x] Step 5：为 Step 4 写并运行测试：补货判断（含等于最低库存时补，P0202）、补货量、在途合并、覆盖率取整、起订额选取（北岸布艺检查日 2026-12-07 取 8,000、下一条 9,000）、过期判断。
+- [x] Step 6：实现 `app/engine/planner.py`：每家供应商出方案（R-03）；合计不够起订额时选凑单候选（在售、当天不补、补货空间 > 0、近 28 天有销量，R-05），按覆盖率升序、销量降序、商品编码升序排序（R-06），逐个加「补货空间」与「补足差额所需件数（向上取整）」中较小者，凑够即停（R-07）；候选加满仍不够时给出差额和三个选项、不出方案（R-08）；停产商品放 `excluded`；每行类型（`REPLENISH`、`TOP_UP`）和中文理由（例如「受最高库存限制只能加 16 件」）；不补货原因按契约判断条件输出 `ON_ORDER_SUFFICIENT`、`SYSTEM_PO_IN_TRANSIT`（带单号和中文原因「已有采购单 QM-xxxx 在途」）；`moas_applied` 覆盖输入中的每家供应商；入口 `compute()`。（FR2.3、FR2.5–FR2.8、FR3.3、FR4.1、FR4.2）
+- [x] Step 7：为 Step 6 写并运行测试：测试辅助模块 `tests/engine/fixtures.py` 读取 CSV（优先 `test-data/data/`，不存在时读 `test-data/data 2/`；库存文件和日期列名按两种格式处理；同步时间默认 `2026-12-07T06:00:00+08:00`），组装 `EngineInput`；逐家对照 `test-data/answer_key/expected_po_lines.csv`（14 行：商品、类型「触发」对应 `REPLENISH`、数量、单价、金额、覆盖率）和 `expected_po_summary.csv`（6 行：触发合计、合计、差额、是否达标）；明光灯饰差 3,570 且不出方案、水晶吊灯在 `excluded`；不粘炒锅为 `ON_ORDER_SUFFICIENT`；给北岸布艺加本系统在途后为 `SYSTEM_PO_IN_TRANSIT` 并带单号；凑单后超出起订额的金额小于最后加入商品的单价；同样输入两次结果相同。
+- [x] Step 8：运行 `ruff format`、`ruff check`（经 `uv run --no-project --with ruff`）检查本单元目录。
+- [x] Step 9：写 `code-summary.md`、`source-manifest.json`、`traceability.json`。
 
 ## 测试说明
 
