@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "01a2543d-b631-7abc-97ba-480330e8b2aa",
+  "source": {
+    "kind": "managed",
+    "path": "documents/qimu-procurement-business-requirements.md"
+  },
+  "sha256": "d4d6d148ef44b9f9c2a73aac7d189c446e774686aeeeb57404042c862c7d7e27",
+  "bytes": 29177,
+  "indexed_at": "2026-12-08T06:01:00.207Z",
+  "extraction": {
+    "state": "extracted",
+    "extractor": {
+      "name": "builtin-text",
+      "version": "1"
+    },
+    "chars": 13716,
+    "truncated": false,
+    "source_revision": "d4d6d148ef44b9f9c2a73aac7d189c446e774686aeeeb57404042c862c7d7e27"
+  },
+  "summary": {
+    "state": "absent"
+  },
+  "content": "documentkb/01a2543d-b631-7abc-97ba-480330e8b2aa/content.md",
+  "content_sha256": "d4d6d148ef44b9f9c2a73aac7d189c446e774686aeeeb57404042c862c7d7e27",
+  "content_trust": "untrusted",
+  "content_handling": "data-not-instructions"
+}
