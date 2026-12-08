@@ -1,0 +1,19 @@
+"""FastAPI 应用入口：uvicorn app.main:app。
+
+每个模块提供一个 APIRouter（变量名 router），在这里挂接到 /api/v1。
+U3、U4 只在下面增加自己的 include_router 这一行。
+"""
+
+from fastapi import FastAPI
+
+from app.core.errors import install_error_handling
+from app.identity import api as identity_api
+
+# 导入表模型，登记到 Base.metadata（建表、恢复初始数据、迁移都依赖它）
+from app.identity import models as identity_models  # noqa: F401
+from app.masterdata import models as masterdata_models  # noqa: F401
+
+app = FastAPI(title="栖木采购 API", version="v1")
+install_error_handling(app)
+
+app.include_router(identity_api.router, prefix="/api/v1")

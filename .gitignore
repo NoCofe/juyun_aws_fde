@@ -34,3 +34,11 @@ aidlc/diagnostics/
 # 之前的练习项目，不进入 qimu-procurement 仓库
 fde-practice/
 .archify/
+# 后端：本地数据库、测试临时文件、虚拟环境、工具缓存、本地环境变量
+.data/
+.pytest-tmp/
+.venv/
+__pycache__/
+.mypy_cache/
+.ruff_cache/
+qimu-procurement/backend/.env
