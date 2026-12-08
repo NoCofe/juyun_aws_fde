@@ -62,7 +62,7 @@ export function OrderDetailView({ poNo, user }: OrderDetailViewProps) {
 
   return (
     <>
-      <Link href="/orders" data-testid="order-back-link">
+      <Link href="/orders" className="qm-back-link" data-testid="order-back-link">
         &lt; 返回我的采购单
       </Link>
       {order.status === "DRAFT" && user.role === "buyer" ? (

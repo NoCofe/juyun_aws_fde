@@ -111,7 +111,7 @@ function DecisionActions({
 
   return (
     <>
-      <div className="qm-row">
+      <div className="qm-row qm-draft-actions">
         <Button
           onClick={() => run("approve", () => approveOrder(order.po_no))}
           busy={busy === "approve"}
@@ -176,10 +176,10 @@ export function ApprovalDetailView({ poNo }: { poNo: string }) {
   const feedback = decisionFeedback(order);
   return (
     <>
-      <Link href="/approvals" data-testid="approval-back-link">
+      <Link href="/approvals" className="qm-back-link" data-testid="approval-back-link">
         &lt; 返回待审批
       </Link>
-      <OrderHeader order={order} title={`${order.supplier_name} ${order.po_no}`} />
+      <OrderHeader order={order} title="采购单审批" section="审批中心" />
       <p className="qm-secondary">采购员：{order.buyer_name ?? order.buyer_id}</p>
       <OrderLinesReadOnly order={order} />
       {order.status === "PENDING_APPROVAL" ? (

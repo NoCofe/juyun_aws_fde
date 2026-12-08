@@ -4,6 +4,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
+import { PageHeading } from "@/components/PageHeading";
 import { Skeleton } from "@/components/Skeleton";
 import { ErrorState, ForbiddenState } from "@/components/States";
 import {
@@ -276,7 +277,11 @@ export function SimulationView() {
 
   return (
     <>
-      <h1>模拟入口（只用于演示和测试）</h1>
+      <PageHeading
+        section="管理员工具"
+        title="模拟入口"
+        description="演示与测试专用。以下操作仅修改演示数据，不连接实际 WMS。"
+      />
       {loading && !data ? <Skeleton count={2} height={120} /> : null}
       {!loading && error && isForbidden(error) ? <ForbiddenState /> : null}
       {!loading && error && !isForbidden(error) ? (
@@ -287,14 +292,22 @@ export function SimulationView() {
       ) : null}
       {data ? (
         <>
-          <p className="qm-row" data-testid="simulation-state">
-            <span>当前数据截至：{formatDateTime(data.data_synced_at)}</span>
-            <span>检查日：{formatDate(data.check_date)}</span>
-          </p>
-          <SyncSection initial={data.data_synced_at} onDone={reload} />
-          <CheckDateSection initial={data.check_date} onDone={reload} />
-          <WmsImportSection onDone={reload} />
-          <ResetSection onDone={reload} />
+          <dl className="qm-action-panel qm-sim-state" data-testid="simulation-state">
+            <div>
+              <dt>当前数据截至（北京时间）</dt>
+              <dd>{formatDateTime(data.data_synced_at)}</dd>
+            </div>
+            <div>
+              <dt>业务检查日</dt>
+              <dd>{formatDate(data.check_date)}</dd>
+            </div>
+          </dl>
+          <div className="qm-sim-grid">
+            <SyncSection initial={data.data_synced_at} onDone={reload} />
+            <CheckDateSection initial={data.check_date} onDone={reload} />
+            <WmsImportSection onDone={reload} />
+            <ResetSection onDone={reload} />
+          </div>
         </>
       ) : null}
     </>

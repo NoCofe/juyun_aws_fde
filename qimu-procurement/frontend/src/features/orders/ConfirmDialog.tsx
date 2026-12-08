@@ -97,6 +97,7 @@ export function ConfirmDialog({ order, open, onClose, onConfirmed }: ConfirmDial
       onClose={handleClose}
       actions={actions}
       testId="confirm-dialog"
+      initialFocusSelector={result ? '[data-testid="confirm-dialog-done-button"]' : undefined}
     >
       <p>
         {order.supplier_name} {order.po_no}，判定金额{" "}

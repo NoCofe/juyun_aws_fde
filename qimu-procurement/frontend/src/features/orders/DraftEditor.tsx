@@ -162,7 +162,7 @@ export function DraftEditor({ order, onChange }: DraftEditorProps) {
           ) : null}
         </Alert>
       ) : null}
-      <div className="qm-row">
+      <div className="qm-row qm-draft-actions">
         <Button
           variant="secondary"
           onClick={handleSave}

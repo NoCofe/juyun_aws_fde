@@ -1,5 +1,7 @@
 @import "../styles/tokens.css";
 @import "../styles/components.css";
+@import "../styles/workflow.css";
+@import "../styles/replenishment.css";
 
 * {
   box-sizing: border-box;
@@ -13,7 +15,7 @@ body {
   color: var(--qm-text);
   font-family: var(--qm-font-family);
   font-size: var(--qm-font-body);
-  line-height: 1.5;
+  line-height: 1.6;
 }
 
 a {
@@ -54,10 +56,14 @@ p {
 .qm-main {
   max-width: var(--qm-content-max-width);
   margin: 0 auto;
-  padding: var(--qm-space-5) var(--qm-space-4) var(--qm-space-6);
+  padding: clamp(24px, 5vw, 54px) clamp(16px, 4vw, 48px) var(--qm-space-6);
   display: flex;
   flex-direction: column;
   gap: var(--qm-space-4);
+}
+
+.qm-main > * {
+  min-width: 0;
 }
 
 .qm-page-header {
@@ -120,10 +126,12 @@ p {
 .qm-input {
   font: inherit;
   padding: var(--qm-space-2) var(--qm-space-3);
-  border: 1px solid var(--qm-text-secondary);
+  border: 1px solid var(--qm-border-strong);
   border-radius: var(--qm-radius-sm);
-  background: var(--qm-bg);
+  background: var(--qm-surface);
   color: var(--qm-text);
+  max-width: 100%;
+  min-width: 0;
   min-height: 44px;
 }
 
@@ -156,10 +164,10 @@ p {
   align-items: center;
   padding: 2px var(--qm-space-2);
   background: var(--qm-yellow);
-  color: var(--qm-text);
+  color: var(--qm-warning);
   font-size: var(--qm-font-note);
   font-weight: 700;
-  border-radius: var(--qm-radius-sm);
+  border-radius: var(--qm-radius-pill);
 }
 
 .qm-number {

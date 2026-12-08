@@ -36,8 +36,11 @@ export function AppShell({ roles, children }: AppShellProps) {
 
   return (
     <>
+      <a className="qm-skip-link" href="#main">
+        跳到主要内容
+      </a>
       <TopNav user={user} onLogout={() => void logout()} />
-      <main className="qm-main" id="main">
+      <main className="qm-main" id="main" tabIndex={-1}>
         {content}
       </main>
     </>

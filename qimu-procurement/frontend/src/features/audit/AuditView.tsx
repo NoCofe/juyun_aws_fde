@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/Button";
 import { Money } from "@/components/Money";
+import { PageHeading } from "@/components/PageHeading";
 import { Skeleton } from "@/components/Skeleton";
 import { EmptyState, ErrorState, ForbiddenState } from "@/components/States";
 import { Table } from "@/components/Table";
@@ -115,19 +116,17 @@ export function AuditView() {
 
   return (
     <>
-      <h1>审计记录</h1>
-      <form
-        className="qm-row"
-        onSubmit={handleSubmit}
-        data-testid="audit-query-form"
-        style={{ alignItems: "flex-end" }}
-      >
+      <PageHeading
+        section="业务留痕"
+        title="审计记录"
+        description="按采购单号查询操作人、金额变化、审批和录入 WMS 的记录。"
+      />
+      <form className="qm-action-panel" onSubmit={handleSubmit} data-testid="audit-query-form">
         <div className="qm-field">
           <label htmlFor="audit-po-no">单号</label>
           <input
             id="audit-po-no"
             className="qm-input"
-            autoFocus
             placeholder="QM-20261207-0001"
             value={poNo}
             onChange={(event) => setPoNo(event.target.value)}

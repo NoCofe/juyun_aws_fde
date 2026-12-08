@@ -36,7 +36,7 @@ export function Dialog({
     const target =
       (initialFocusSelector && dialog?.querySelector<HTMLElement>(initialFocusSelector)) ||
       dialog?.querySelector<HTMLElement>(FOCUSABLE);
-    target?.focus();
+    (target ?? dialog)?.focus();
     return () => previouslyFocused?.focus?.();
   }, [open, initialFocusSelector]);
 
@@ -68,6 +68,7 @@ export function Dialog({
         ref={dialogRef}
         className="qm-dialog"
         role="dialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby={titleId}
         onKeyDown={handleKeyDown}

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Alert } from "@/components/Alert";
 import { ButtonLink } from "@/components/Button";
 import { Money } from "@/components/Money";
+import { PageHeading } from "@/components/PageHeading";
 import { Skeleton } from "@/components/Skeleton";
 import { EmptyState, ErrorState, ForbiddenState } from "@/components/States";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -91,7 +92,13 @@ export function MyOrdersView() {
 
   return (
     <>
-      <h1>我的采购单</h1>
+      <PageHeading
+        section="采购管理"
+        title="我的采购单"
+        description="跟踪草稿、审批结果与待录入 WMS 的采购单。"
+      >
+        {data ? <span className="qm-count">共 {data.items.length} 张采购单</span> : null}
+      </PageHeading>
       {loading ? <Skeleton count={1} height={240} /> : null}
       {!loading && error && isForbidden(error) ? <ForbiddenState /> : null}
       {!loading && error && !isForbidden(error) ? (
