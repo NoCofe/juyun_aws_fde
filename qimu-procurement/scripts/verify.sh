@@ -23,6 +23,15 @@ elif [ -d qimu-procurement/backend/tests/engine ]; then
   ran=$((ran + 1))
 fi
 
+if [ -f qimu-procurement/agentcore/pyproject.toml ]; then
+  echo "== AgentCore：本地 HTTP 协议与 Nova 测试（不调用 AWS） =="
+  (
+    cd qimu-procurement/agentcore
+    uv run --locked pytest -q
+  )
+  ran=$((ran + 1))
+fi
+
 if [ -f qimu-procurement/frontend/package.json ]; then
   echo "== 前端：代码检查、类型检查、Vitest 测试和生产构建 =="
   npm --prefix qimu-procurement/frontend run lint

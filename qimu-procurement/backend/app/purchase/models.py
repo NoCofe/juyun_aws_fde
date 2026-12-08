@@ -35,6 +35,7 @@ class PurchaseOrder(Base):
     wms_matched_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.user_id"))
     void_reason: Mapped[str | None] = mapped_column(String(20))
     rejection_reason: Mapped[str | None] = mapped_column(Text)
+    assistant_generation_question: Mapped[str | None] = mapped_column(Text)
 
     supplier: Mapped[Supplier] = relationship(lazy="joined")
     buyer: Mapped[AppUser] = relationship(foreign_keys=[buyer_id], lazy="joined")

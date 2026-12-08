@@ -7,17 +7,25 @@ import { PageHeading } from "@/components/PageHeading";
 import { Skeleton } from "@/components/Skeleton";
 import { EmptyState, ErrorState, ForbiddenState } from "@/components/States";
 import { Table } from "@/components/Table";
-import { ApiError, isApiError } from "@/lib/api";
+import { ApiError, apiRequest, isApiError } from "@/lib/api";
 import { getAudit } from "@/lib/endpoints";
 import { errorText } from "@/lib/errorText";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { AUDIT_ACTION_LABELS, labelOf } from "@/lib/labels";
 import type { AuditEvent } from "@/lib/types";
 
+interface AssistantTrace {
+  po_no: string;
+  source: "CHAT" | "WEB";
+  question: string | null;
+  actor_id: string;
+  generated_at: string;
+}
+
 type QueryState =
   | { kind: "idle" }
   | { kind: "loading" }
-  | { kind: "done"; items: AuditEvent[] }
+  | { kind: "done"; items: AuditEvent[]; trace?: AssistantTrace }
   | { kind: "error"; error: ApiError };
 
 function Amounts({ event }: { event: AuditEvent }) {
@@ -81,7 +89,20 @@ function QueryResult({ state, onRetry }: { state: QueryState; onRetry: () => voi
     );
   }
   if (state.items.length === 0) return <EmptyState message="没有找到这个单号的记录" />;
-  return <AuditTable items={state.items} />;
+  return (
+    <>
+      {state.trace?.source === "CHAT" && state.trace.question ? (
+        <section className="qm-card" aria-label="采购助手来源" data-testid="audit-assistant-origin">
+          <h2>由采购助手生成</h2>
+          <p className="qm-note">
+            {state.trace.po_no} · {formatDateTime(state.trace.generated_at)}
+          </p>
+          <p>{state.trace.question}</p>
+        </section>
+      ) : null}
+      <AuditTable items={state.items} />
+    </>
+  );
 }
 
 /** S6 审计记录（FR12.2）：按单号查询。 */
@@ -100,7 +121,13 @@ export function AuditView() {
     setState({ kind: "loading" });
     try {
       const result = await getAudit(value);
-      setState({ kind: "done", items: result.items });
+      // The independently authorized provenance lookup must not hide the audit on failure.
+      const trace = result.items.length
+        ? await apiRequest<AssistantTrace>(`/assistant/traces/${encodeURIComponent(value)}`).catch(
+            () => undefined,
+          )
+        : undefined;
+      setState({ kind: "done", items: result.items, trace });
     } catch (cause) {
       const error = isApiError(cause)
         ? cause

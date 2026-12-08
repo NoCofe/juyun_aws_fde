@@ -3,7 +3,8 @@
 
 export type Role = "buyer" | "manager" | "admin";
 
-export type MenuKey = "replenishment" | "my-orders" | "approvals" | "audit" | "simulation";
+export type MenuKey =
+  "replenishment" | "my-orders" | "approvals" | "audit" | "simulation" | "assistant";
 
 export type OrderStatus =
   "DRAFT" | "VOID" | "SUBMITTED" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "IN_WMS";
@@ -224,4 +225,22 @@ export interface ErrorBody {
     message: string;
     details?: Record<string, unknown>;
   };
+}
+
+export interface AssistantLink {
+  label: string;
+  href: string;
+}
+
+export interface AssistantSource {
+  title: string;
+  reference: string;
+}
+
+export interface AssistantChatResponse {
+  reply: string;
+  sources?: AssistantSource[];
+  links?: AssistantLink[];
+  /** 本次对话的续询凭据。前端只原样转回服务端，不读取或保存。 */
+  context?: string | null;
 }

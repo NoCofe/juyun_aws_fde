@@ -2,6 +2,7 @@
 
 import { apiRequest } from "./api";
 import type {
+  AssistantChatResponse,
   AuditList,
   LoginResponse,
   Order,
@@ -88,3 +89,10 @@ export const importWmsPoLine = (line: WmsPoLineImport) =>
   apiRequest<unknown>("/simulation/wms-po-lines", { method: "POST", body: line });
 
 export const resetSimulation = () => apiRequest<unknown>("/simulation/reset", { method: "POST" });
+
+/** 询问采购助手。不调用确认、审批等业务接口。 */
+export const askAssistant = (message: string, context: string | null) =>
+  apiRequest<AssistantChatResponse>("/assistant/chat", {
+    method: "POST",
+    body: { message, ...(context ? { context } : {}) },
+  });

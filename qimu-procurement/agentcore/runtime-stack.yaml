@@ -1,0 +1,36 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Qimu procurement read-intent classifier (AgentCore Runtime, no database)
+Parameters:
+  RuntimeRoleArn:
+    Type: String
+    Description: Existing restricted AgentCore execution role for ECR, logs and Nova Lite
+  ContainerImage:
+    Type: String
+    Description: Immutable digest URI of the linux/arm64 image in private ECR
+    AllowedPattern: '^[0-9]{12}\.dkr\.ecr\.us-east-1\.amazonaws\.com/.+@sha256:[0-9a-f]{64}$'
+Rules:
+  TrainingRegionOnly:
+    Assertions:
+      - Assert: !Equals [!Ref AWS::Region, us-east-1]
+        AssertDescription: Deploy the training architecture in us-east-1.
+Resources:
+  QimuIntentRuntime:
+    Type: AWS::BedrockAgentCore::Runtime
+    Properties:
+      AgentRuntimeName: QimuReadIntent
+      AgentRuntimeArtifact:
+        ContainerConfiguration:
+          ContainerUri: !Ref ContainerImage
+      NetworkConfiguration:
+        NetworkMode: PUBLIC
+      ProtocolConfiguration: HTTP
+      RoleArn: !Ref RuntimeRoleArn
+      LifecycleConfiguration:
+        IdleRuntimeSessionTimeout: 60
+        MaxLifetime: 120
+      EnvironmentVariables:
+        QM_NOVA_MODEL_ID: 'amazon.nova-lite-v1:0'
+Outputs:
+  RuntimeArn:
+    Description: Use this as QM_AGENTCORE_RUNTIME_ARN for the authorized Web backend
+    Value: !Ref QimuIntentRuntime

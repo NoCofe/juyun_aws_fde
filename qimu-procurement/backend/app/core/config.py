@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     # 4 个测试账号的初始密码，必填；只用于导入时计算哈希。
     demo_password: SecretStr = Field(min_length=8)
     session_hours: int = Field(default=12, ge=1, le=24 * 30)
+    agentcore_runtime_arn: str | None = None
+    agentcore_region: str = "us-east-1"
+    mcp_signing_key: SecretStr | None = None
 
 
 @lru_cache

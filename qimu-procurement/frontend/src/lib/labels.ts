@@ -99,22 +99,26 @@ export const MENU_ITEMS: Record<MenuKey, MenuItem> = {
   approvals: { key: "approvals", label: "待审批", href: "/approvals" },
   audit: { key: "audit", label: "审计记录", href: "/audit" },
   simulation: { key: "simulation", label: "模拟入口", href: "/simulation" },
+  assistant: { key: "assistant", label: "采购助手", href: "/assistant" },
 };
 
 const DEFAULT_MENUS: Record<Role, MenuKey[]> = {
-  buyer: ["replenishment", "my-orders"],
-  manager: ["approvals", "audit"],
+  buyer: ["replenishment", "my-orders", "assistant"],
+  manager: ["approvals", "audit", "assistant"],
   admin: ["simulation", "audit"],
 };
 
 function isMenuKey(value: string): value is MenuKey {
-  return value in MENU_ITEMS;
+  return Object.hasOwn(MENU_ITEMS, value);
 }
 
 /** 顶栏菜单：优先用后端返回的 menus，没有时按角色给默认菜单。 */
 export function menusFor(role: Role, menus?: string[]): MenuItem[] {
   const keys = menus && menus.length > 0 ? menus.filter(isMenuKey) : DEFAULT_MENUS[role];
-  return keys.map((key) => MENU_ITEMS[key]);
+  const existing = keys.filter((key) => key !== "assistant");
+  return (role === "admin" ? existing : [...existing, "assistant" as const]).map(
+    (key) => MENU_ITEMS[key],
+  );
 }
 
 /** 登录后的首页 */

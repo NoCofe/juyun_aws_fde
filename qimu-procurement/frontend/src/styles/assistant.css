@@ -1,0 +1,286 @@
+.qm-assistant {
+  display: grid;
+  gap: clamp(18px, 3vw, 32px);
+  min-width: 0;
+}
+.qm-assistant-intro {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--qm-border);
+}
+.qm-assistant-intro h1 {
+  font-size: clamp(30px, 4vw, 47px);
+  letter-spacing: -0.035em;
+  margin: 4px 0 7px;
+}
+.qm-assistant-eyebrow {
+  font-size: 0.8rem;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+  color: var(--qm-accent);
+}
+.qm-assistant-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2.75fr) minmax(215px, 1fr);
+  align-items: start;
+  gap: clamp(15px, 2.5vw, 28px);
+}
+.qm-assistant-workspace,
+.qm-assistant-guide {
+  min-width: 0;
+  border: 1px solid var(--qm-border);
+  border-radius: var(--qm-radius-lg);
+  background: var(--qm-surface);
+  box-shadow: var(--qm-shadow);
+}
+.qm-assistant-transcript {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  min-height: 330px;
+  max-height: clamp(360px, 56vh, 640px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: clamp(13px, 2.5vw, 28px);
+}
+.qm-assistant-welcome {
+  display: grid;
+  align-content: start;
+  align-items: start;
+  gap: 7px;
+}
+.qm-assistant-mark,
+.qm-assistant-guide-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--qm-accent-soft);
+  color: var(--qm-accent);
+}
+.qm-assistant-mark {
+  margin-bottom: 5px;
+}
+.qm-assistant-questions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 8px;
+}
+.qm-assistant-questions button {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--qm-border);
+  border-radius: var(--qm-radius-md);
+  color: var(--qm-text);
+  background: var(--qm-surface);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.qm-assistant-questions button:hover {
+  background: var(--qm-bg-subtle);
+  border-color: var(--qm-accent);
+}
+.qm-assistant-questions button span {
+  color: var(--qm-text-secondary);
+  font-size: 0.82rem;
+}
+.qm-assistant-log,
+.qm-assistant-sources ul,
+.qm-assistant-links {
+  display: grid;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.qm-assistant-log {
+  gap: 17px;
+}
+.qm-assistant-log > li {
+  display: grid;
+  gap: 4px;
+  justify-self: start;
+  max-width: min(100%, 680px);
+  overflow-wrap: anywhere;
+}
+.qm-assistant-log > li[data-kind="user"] {
+  justify-self: end;
+  max-width: min(92%, 680px);
+}
+.qm-assistant-log > li[data-kind="user"] .qm-assistant-message-role {
+  text-align: right;
+}
+.qm-assistant-message-role {
+  color: var(--qm-text-secondary);
+  font-weight: 700;
+  font-size: 0.8rem;
+}
+.qm-assistant-bubble {
+  display: grid;
+  gap: 13px;
+  background: var(--qm-bg-subtle);
+  padding: 11px 15px;
+  border-radius: 5px 15px 15px;
+}
+.qm-assistant-log > li[data-kind="user"] .qm-assistant-bubble {
+  background: var(--qm-accent-soft);
+  border-radius: 15px 5px 15px 15px;
+}
+.qm-assistant-message-text {
+  white-space: pre-wrap;
+}
+.qm-assistant-sources {
+  border-top: 1px solid var(--qm-border);
+  padding-top: 8px;
+  font-size: 0.83rem;
+}
+.qm-assistant-sources h3 {
+  margin-bottom: 6px;
+  color: var(--qm-text-secondary);
+  font-size: inherit;
+}
+.qm-assistant-sources ul {
+  gap: 5px;
+}
+.qm-assistant-sources li span {
+  display: block;
+  color: var(--qm-text-secondary);
+}
+.qm-assistant-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.qm-assistant-links a {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 9px;
+  border: 1px solid var(--qm-border-strong);
+  border-radius: var(--qm-radius-sm);
+  color: var(--qm-blue-dark);
+  background: var(--qm-surface);
+  font-size: 0.84rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+.qm-assistant-links a:hover,
+.qm-assistant-guide a:hover {
+  text-decoration: underline;
+}
+.qm-assistant-pending {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--qm-text-secondary);
+  font-size: 0.86rem;
+}
+.qm-assistant-composer {
+  display: grid;
+  gap: 6px;
+  padding: clamp(13px, 2.5vw, 24px);
+  border-top: 1px solid var(--qm-border);
+}
+.qm-assistant-composer label {
+  font-weight: 700;
+}
+.qm-assistant-composer textarea {
+  min-width: 0;
+  width: 100%;
+  min-height: 64px;
+  max-height: 220px;
+  resize: vertical;
+}
+.qm-assistant-composer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.qm-assistant-composer-actions .qm-btn {
+  margin-inline-start: auto;
+}
+.qm-assistant-guide {
+  display: grid;
+  gap: 13px;
+  padding: clamp(14px, 2vw, 22px);
+}
+.qm-assistant-guide > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.qm-assistant-guide-icon {
+  width: 33px;
+  height: 33px;
+  border-radius: 9px;
+  flex: 0 0 33px;
+}
+.qm-assistant-guide ul {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+  padding-inline-start: 18px;
+  color: var(--qm-text-secondary);
+  font-size: 0.88rem;
+}
+.qm-assistant-guide a {
+  justify-self: start;
+  color: var(--qm-accent);
+  font-weight: 700;
+  text-decoration: none;
+}
+@media (max-width: 780px) {
+  .qm-assistant-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 440px) {
+  .qm-assistant-transcript {
+    min-height: 310px;
+  }
+  .qm-assistant-questions {
+    gap: 6px;
+  }
+  .qm-assistant-questions button {
+    padding: 8px;
+  }
+}
+
+.qm-assistant-mcp {
+  margin-top: var(--qm-space-3);
+  padding-top: var(--qm-space-3);
+  border-top: 1px solid var(--qm-border);
+}
+.qm-assistant-mcp-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--qm-accent);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  padding: 6px 0;
+  text-align: left;
+  min-height: 44px;
+}
+.qm-assistant-mcp-content {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
