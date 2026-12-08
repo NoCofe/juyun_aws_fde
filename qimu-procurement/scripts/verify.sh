@@ -9,12 +9,12 @@ cd "$(dirname "$0")/../.."
 ran=0
 
 if [ -f qimu-procurement/backend/pyproject.toml ]; then
-  echo "== 后端：代码检查、类型检查和全部 pytest 测试 =="
+  echo "== 后端：代码检查、类型检查和全部 pytest 测试和行覆盖率（≥80%） =="
   (
     cd qimu-procurement/backend
     uv run ruff check .
     uv run mypy app
-    uv run pytest tests -q
+    uv run --locked pytest tests -q --cov=app --cov-report=term-missing --cov-report=json:coverage.json --cov-fail-under=80
   )
   ran=$((ran + 1))
 elif [ -d qimu-procurement/backend/tests/engine ]; then
@@ -24,10 +24,10 @@ elif [ -d qimu-procurement/backend/tests/engine ]; then
 fi
 
 if [ -f qimu-procurement/frontend/package.json ]; then
-  echo "== 前端：代码检查、类型检查、Vitest 测试和生产构建 =="
+  echo "== 前端：代码检查、类型检查、Vitest 测试、行覆盖率（≥80%）和生产构建 =="
   npm --prefix qimu-procurement/frontend run lint
   npm --prefix qimu-procurement/frontend run typecheck
-  npm --prefix qimu-procurement/frontend run test
+  npm --prefix qimu-procurement/frontend run test:coverage
   NEXT_TELEMETRY_DISABLED=1 npm --prefix qimu-procurement/frontend run build
   ran=$((ran + 1))
 fi

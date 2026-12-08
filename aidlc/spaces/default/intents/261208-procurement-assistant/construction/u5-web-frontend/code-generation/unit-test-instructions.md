@@ -2,8 +2,8 @@
 
 ## 测试框架
 
-- Vitest、@testing-library/react、@testing-library/jest-dom、jsdom，配置在 `qimu-procurement/frontend/vitest.config.ts`
-- 依赖通过 `npm --prefix qimu-procurement/frontend install` 安装
+- Vitest、@vitest/coverage-v8、@testing-library/react、@testing-library/jest-dom、jsdom，配置在 `qimu-procurement/frontend/vitest.config.ts`
+- 依赖通过 `npm --prefix qimu-procurement/frontend ci` 安装
 
 ## 运行本单元的测试（从工作区根目录执行）
 
@@ -23,10 +23,18 @@ npm --prefix qimu-procurement/frontend run test
 | 登录页渲染和错误提示 | FR1.1 |
 | 补货卡片显示状态和下一步按钮 | FR3.1 |
 | 数量输入不能超过建议数量 | FR6.1 |
+| 未登录跳转、角色白名单和会话失效 | 登录、权限及禁止请求未授权数据 |
+| 生成草稿、数量调整、保存版本、采购单状态 | 成功、拒绝和可重试失败 |
+| 待审批列表、批准、驳回及审计查询 | 驳回理由必填、后端决定、权限保护 |
+| 模拟同步、日期、WMS 行导入和恢复 | 请求契约、显式确认、失败提示 |
+| 对话框键盘操作和焦点还原 | Tab、Shift+Tab 和 Escape |
 
 ## 覆盖率目标
 
-mvp 方案的 80% 行覆盖率下限由 Build and Test 在完整测试套件上测量；本命令不设覆盖率阈值。
+`npm --prefix qimu-procurement/frontend run test:coverage` 运行同一套测试，测量
+`src/` 内 TypeScript 实现（含未被导入的文件），前端行覆盖率低于 80% 时返回非零。
+普通 `test` 命令不收集覆盖率。Build and Test 使用
+`bash qimu-procurement/scripts/verify.sh` 同时检查前后端门槛和生产构建。
 
 ## 模拟和测试数据
 
