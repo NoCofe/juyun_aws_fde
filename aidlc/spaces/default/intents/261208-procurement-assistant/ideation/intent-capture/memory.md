@@ -10,6 +10,8 @@
 <!-- example: 2026-05-29T10:14:32Z — skipped the optional caching layer the stage prose suggested; the dataset is small enough that it adds risk -->
 
 ## Tradeoffs
+
+- 2026-12-08T05:19:29Z — 用户问数据库用 SQLite 还是 MySQL。这是技术选型，不写进意图文档；已在对话中给出取舍（部署到 AWS 选 RDS MySQL，只在本地跑则 SQLite 加 ORM），最终在 Domain Design 或 NFR 阶段定。不用 Redshift 已由用户确认。
 <!-- example: 2026-05-29T10:14:32Z — picked TDD over BDD this run; the team is unit-first and the domain is well-understood -->
 
 ## Open questions

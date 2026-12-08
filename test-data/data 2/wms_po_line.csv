@@ -1,0 +1,5 @@
+﻿wms_po_id,supplier_id,sku,qty,status,source_ref
+PO-W1001,S01,P0105,10,OPEN,
+PO-W1002,S04,P0402,4,OPEN,
+PO-W1003,S06,P0601,20,OPEN,
+PO-W1004,S06,P0604,5,OPEN,

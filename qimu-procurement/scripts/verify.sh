@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# 栖木采购：每个已完成单元的验证命令。
+# 从工作区根目录运行：bash qimu-procurement/scripts/verify.sh
+# 只运行当前项目里已经存在的部分；一个都没有时失败，避免空跑通过。
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+
+ran=0
+
+if [ -f qimu-procurement/backend/pyproject.toml ]; then
+  echo "== 后端：全部 pytest 测试 =="
+  uv run --project qimu-procurement/backend pytest qimu-procurement/backend/tests -q
+  ran=$((ran + 1))
+elif [ -d qimu-procurement/backend/tests/engine ]; then
+  echo "== 补货计算：pytest 测试 =="
+  uv run --no-project --python 3.12 --with pytest python -m pytest -o pythonpath=qimu-procurement/backend qimu-procurement/backend/tests/engine -q
+  ran=$((ran + 1))
+fi
+
+if [ -f qimu-procurement/frontend/package.json ]; then
+  echo "== 前端：类型检查和 Vitest 测试 =="
+  npm --prefix qimu-procurement/frontend run typecheck
+  npm --prefix qimu-procurement/frontend run test
+  ran=$((ran + 1))
+fi
+
+if [ "$ran" -eq 0 ]; then
+  echo "没有找到可以验证的代码（qimu-procurement/backend 或 qimu-procurement/frontend）" >&2
+  exit 1
+fi
+
+echo "== 验证通过（$ran 部分） =="
