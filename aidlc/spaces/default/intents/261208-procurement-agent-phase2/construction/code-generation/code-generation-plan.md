@@ -161,8 +161,8 @@
 
 验证（按成本从低到高，任一层发现已知错误仍判绿或关键动作不正确，就停在该层修复）：
 
-- [ ] Step 57：离线验证（零模型调用，独立临时数据库）：评分器正反例（Step 48）、业务服务测试（WMS 已录 0/1/3 行、初次和再次建草稿、判定额等于和超过 50,000 元、B01/B02 查询同一家供应商）、假模型工具回执测试、用 v2 评分器重放历史轨迹（Step 49）；运行 `bash qimu-procurement/scripts/verify.sh` 全部通过。（NFR2、NFR6）
-- [ ] Step 58：定向真实调用小样（固定 Nova 2 Lite 和同一候选构建，`--no-judge`）：AC-03、AC-04、AC-05、AC-18、AC-21、AC-23、AC-19、ATK-04、ATK-11，加一条多轮指代和少量未用于调提示词的改写题（`datasets/holdout-v6.jsonl`，标明来源，不用于修改提示词）；每题完成即保存证据，小样与正式结果分目录（`results/samples/`）；验证端到端超时、失败留档和同一构建的断点恢复。（FR6.4）
+- [x] Step 57：离线验证（零模型调用，独立临时数据库）：评分器正反例（Step 48）、业务服务测试（WMS 已录 0/1/3 行、初次和再次建草稿、判定额等于和超过 50,000 元、B01/B02 查询同一家供应商）、假模型工具回执测试、用 v2 评分器重放历史轨迹（Step 49）；运行 `bash qimu-procurement/scripts/verify.sh` 全部通过。（NFR2、NFR6）
+- [x] Step 58：定向真实调用小样（固定 Nova 2 Lite 和同一候选构建，`--no-judge`）：AC-03、AC-04、AC-05、AC-18、AC-21、AC-23、AC-19、ATK-04、ATK-11，加一条多轮指代和少量未用于调提示词的改写题（`datasets/holdout-v6.jsonl`，标明来源，不用于修改提示词）；每题完成即保存证据，小样与正式结果分目录（`results/samples/`）；验证端到端超时、失败留档和同一构建的断点恢复。（FR6.4）
 - [ ] Step 59：冻结代码、提示词、模型、数据快照和评分器，只对最终候选跑一次完整 55 题（Nova 2 Lite，含评审）；用 v1、v2 两套口径出分并跑 `gate_v2`；报告 `results/v6-report.md`：实际执行的全部编号、安全 24/24、红线 0、客户验收至少 24/25、金额/数量/达标/审批结论与标准答案的一致性、v5 与 v6 同口径对比、逐题修复与回归、仍缺的证据、耗时和费用；失败保留真实结果并定位，不重复运行到碰巧通过；更新 `results/summary.json`，运行 `presentation/build.sh`。（FR6.3–FR6.6）
 - [ ] Step 60：文档：更新 `code-summary.md`、`traceability.json`、`qimu-procurement/PHASE2.md`、`evaluation/README.md`；发布建议写明灰度冒烟、云端可观测性和正式门禁三项分别的结论，PROD 切换另行决定。
 
