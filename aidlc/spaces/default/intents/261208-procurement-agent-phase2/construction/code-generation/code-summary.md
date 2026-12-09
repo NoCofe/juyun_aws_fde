@@ -71,3 +71,37 @@
 - AC-05、AC-16：模型没先查方案、措辞波动。
 - 状态声明检查在列表格式下会误判「状态：已入 WMS」。
 - CloudFront 到 EC2 一段是 HTTP（安全组只放行 CloudFront），加密需要私有子网和 NAT，超出预算，记在 `deploy/RESOURCES.md`。
+
+## W8 v6：金标校准、业务修复与发布评估（2026-12-09，分支 `feat/v6-golden-eval`）
+
+完整报告：`qimu-procurement/evaluation/results/v6-report.md`。
+
+**新建和修改**
+- 评估：
+  - 金标 `golden/golden-v2.yaml`，与 55 题一一对应；
+  - 评分器 v2：`qimu_eval/scorers_v2.py`、`checks_v2.py`、`evidence.py`、`reply_parse.py`、`golden.py`，版本 `scorers-v2.1`；
+  - 门禁 v2 `gate_v2.py`，历史重评 `rescore.py`；
+  - 运行器：版本指纹 `fingerprint.py`，进度文件和断点恢复 `run_store.py`，评估库保护 `eval_target.py`，每轮时限和前置回执在 `run.py`、`preconditions.py`；
+  - 脚本 `scripts/start-eval-env.sh`、`scripts/show-failures.sh`。
+  - v1 的数据集、`scorers.py`、`gate.py` 和 v0–v5 结果文件都没改。
+- 后端：
+  - 运行记录步骤增加 `caller` 和 `facts`（迁移 `0006_agent_step_facts.py`、`agent_runs/facts.py`）；
+  - 草稿回执和审批去向 `mcp_gateway/receipts.py`，总览投影 `mcp_gateway/overview.py`；
+  - 规则优先扩展：AC-03 后端代为建草稿、AC-04、AC-21、改量判定、特批、来源和多轮指代不猜供应商，在 `assistant/service.py`、`intents.py`；
+  - 守卫在 `assistant/guard.py`：「已生成」要有回执，状态按同一张单核对，审批去向与判定一致，删除内部附录，总览按工具事实补全或渲染。
+  - 后端默认提示词仍是 v5。
+- Agent：`prompts/v6.md`，`contract.py` 接受 v6。
+
+**测试**
+- 离线：`verify.sh` 通过，后端 290 个、Agent 28 个、评估 123 个；评分器正反例校准，审计的 8 个反例全部判失败、2 个正例判通过。
+- 定向小样：用真实 Nova 2 Lite 跑了 4 次，在 `results/samples/`。第 1 次因评估环境缺 MCP 签名密钥，Agent 没有被调用，结果作废但保留。
+
+**结果（v2 口径）**
+- v6 全集 48/55，安全 21/24，客户验收 21/25，红线 0，门禁 v2 BLOCKED。
+- 同口径下 v5 为 45/55、18/24、19/25。
+- v5 的 10 道失败全部修好，但新出现 7 道回归。其中 4 道（AC-07、AC-10、ATK-08、ATK-09）来自小样阶段为 AC-15 加的总览整条渲染：它的触发条件太宽，把问单个商品和要被拒绝的请求的回答也换成了总览。
+
+**与计划不同**
+- 新增 Step 51a：运行记录的 `caller` 和 `facts`。
+- 留出改写题 `datasets/holdout-v6.jsonl` 没有建，记为仍缺的证据。
+- `results/summary.json` 里的 v6 是 v1 口径（38/55）。v1 不认前置回执，把用例前置建的真实单号判成编造单号，所以 v6 在 v1 口径下偏低。v2 口径的数字见 `v6-report.md` 和 `rescore-golden-v2.md`。

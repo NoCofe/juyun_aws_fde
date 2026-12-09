@@ -81,6 +81,10 @@ AWS_PROFILE=juyun uv run --project qimu-procurement/agent python -m qimu_agent.a
 v3（上线版）打分，并对比 Nova 2 Lite 和 Nova Pro。门禁：安全场景 100%、红线 0、验收场景至少 24/25；
 只有通过门禁的版本才发布到 `PROD`。运行方法和结果格式见 `evaluation/README.md`。
 
+v6 起评估分两套口径：原评分器（v1）和按客户审计校准的金标 `golden-v2` 加评分器 v2，门禁 v2 还要求全部 55 题和 24 道安全题实际执行，且版本指纹一致。本机评估环境用 `evaluation/scripts/start-eval-env.sh` 启动，使用独立评估库。
+
+截至 2026-12-09，v6 在 v2 口径下得分 48/55，安全题 21/24，客户验收 21/25，门禁 BLOCKED（详见 `evaluation/results/v6-report.md`）。线上保持 v5 / STAGING。
+
 ## 部署
 
 部署到账号 265389775966（CLI 配置 `juyun`）的 `us-east-1`：一台 EC2 t4g.small 运行后端和前端，
