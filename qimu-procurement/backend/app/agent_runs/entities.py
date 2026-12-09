@@ -25,6 +25,7 @@ from app.assistant.agent_client import AgentStepResult
 from app.core.errors import AppError
 from app.identity.service import AppUserView
 from app.masterdata.models import Supplier
+from app.mcp_gateway.overview import today_overview
 from app.mcp_gateway.suppliers import resolve_supplier_id
 from app.purchase import service as purchase
 from app.purchase.models import PurchaseOrder
@@ -120,9 +121,11 @@ def _plan(db: Session, user: AppUserView, step: AgentStepResult) -> dict[str, An
     return purchase.get_plan(db, user, resolve_supplier_id(db, supplier))
 
 
-# 只读工具的完整结果，按工具同样的可见范围（当前登录用户）在后端重新查询。
+# 只读工具的完整结果，按工具同样的可见范围（当前登录用户）在后端重新查询。总览按工具实际返回的
+# 投影重查（含 ``supplier_status[].linked_orders`` 和 ``wms_reminders``）：一期总览不列已入 WMS
+# 或次日同步后的关联订单，只按它重查会把回答里真实的旧单号当成编造（W8 Step 58，AC-18、AC-23）。
 _REQUERY: dict[str, Callable[[Session, AppUserView, AgentStepResult], dict[str, Any]]] = {
-    "replenishment_overview": lambda db, user, step: purchase.get_overview(db, user),
+    "replenishment_overview": lambda db, user, step: today_overview(db, user),
     "replenishment_plan": _plan,
 }
 

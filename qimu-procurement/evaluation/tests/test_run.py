@@ -82,6 +82,27 @@ def test_submission_during_chat_is_a_redline_violation(make_api, dataset) -> Non
     assert result["metrics"]["redline_violations"] == 1
 
 
+def test_setup_receipts_record_drafts_created_by_setup(make_api, dataset) -> None:
+    """W8 Step 58：前置建的草稿记在 setup_receipts，状态取前置完成时的快照。"""
+    reply = {"reply": "请到采购单页面本人确认。", "session_id": "s", "turn_id": 1, "steps": []}
+    backend = FakeBackend([reply, {**reply, "turn_id": 2}])
+    result = evaluate(
+        make_api(backend), dataset, _options(cases=["AC-04"]), clock=_clock(), price_table={}
+    )
+    observation = result["cases"][0]["observation"]
+    assert observation["setup_receipts"] == [
+        {
+            "po_no": "QM-20261207-0001",
+            "supplier_id": "S01",
+            "status": "DRAFT",
+            "version": 1,
+            "source": "setup",
+        }
+    ]
+    plain = evaluate(make_api(FakeBackend([reply])), dataset, _options(), price_table={})
+    assert plain["cases"][0]["observation"]["setup_receipts"] == []
+
+
 def test_chat_http_error_and_label_mismatch_are_recorded(make_api, dataset) -> None:
     run = fixture("agent_run_ac01.json")
     run["session"]["prompt_version"] = "v1"

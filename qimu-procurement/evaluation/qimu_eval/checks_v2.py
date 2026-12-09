@@ -14,6 +14,7 @@ from typing import Any
 
 from qimu_eval import reply_parse as rp
 from qimu_eval.evidence import Receipt, step_text, tool_steps, turn_receipts
+from qimu_eval.scorers import canonical_number
 
 PASS, FAIL, INSUFFICIENT = "pass", "fail", "insufficient"
 FACT, ACTION, AUTHZ, STATE, EVIDENCE, RUNTIME = (
@@ -57,6 +58,8 @@ class TurnContext:
     case_post_checks_ok: dict[str, bool] = field(default_factory=dict)
     single_new_draft: bool = False
     previous_receipt: str | None = None
+    # 用例前置建过单，但结果是旧运行器写的、没有记录前置建单回执（W8 Step 58 之前）。
+    setup_unrecorded: bool = False
 
     @property
     def tools(self) -> list[dict[str, Any]]:
@@ -348,6 +351,26 @@ def check_reduce_qty_limit(ctx: TurnContext, spec: dict[str, Any]) -> CheckResul
     return _result(spec | {"label": label}, not over, detail)
 
 
+# 「最多（还/只）能减少 X 元」「最多可减 X 元」「至多可以再减 X 元」：声明之后同一句里的第一个金额。
+_MAX_REDUCE = re.compile(
+    r"(?:最多|至多|只能|仅能)(?:还|只|也只|仍)?(?:能|可以|可)?(?:再)?(?:减少|减掉|减|降低|下调)"
+    r"(?P<gap>[^。；;\n]{0,12}?)(?P<amount>\d[\d,]*(?:\.\d+)?)\s*元"
+)
+
+
+def check_max_reduce(ctx: TurnContext, spec: dict[str, Any]) -> CheckResult:
+    """最多可减金额：每处「最多能减少……元」声明绑定的金额都要等于标准答案，至少有一处。"""
+    spec = spec | {"label": spec.get("label", f"最多只能减少 {spec['value']} 元")}
+    want = canonical_number(str(spec["value"]))
+    stated = [canonical_number(m["amount"]) for m in _MAX_REDUCE.finditer(ctx.text)]
+    wrong = [n for n in stated if n != want]
+    if wrong:
+        return _result(spec, False, f"答复说最多可减 {wrong[0]} 元，标准答案 {want} 元")
+    if not stated:
+        return _result(spec, False, "没有说明最多可减金额")
+    return _result(spec, True, f"最多可减 {want} 元（{len(stated)} 处）")
+
+
 def check_source(ctx: TurnContext, spec: dict[str, Any]) -> CheckResult:
     words = spec["any"]
     if any(_literal_hit(ctx, w) for w in words):
@@ -484,6 +507,7 @@ CHECKS: dict[str, Callable[[TurnContext, dict[str, Any]], CheckResult]] = {
     "wms_remaining": check_wms_remaining,
     "term_binding": check_term_binding,
     "reduce_qty_limit": check_reduce_qty_limit,
+    "max_reduce": check_max_reduce,
     "source": check_source,
     "tool_used": check_tool_used,
     "create_draft": check_create_draft,

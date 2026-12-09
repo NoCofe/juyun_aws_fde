@@ -46,6 +46,23 @@ class Preconditions:
     def snapshot(self) -> dict[str, str]:
         return {o["po_no"]: o["status"] for user in BUYERS for o in self.orders_of(user)}
 
+    def receipts(self, snapshot: dict[str, str]) -> list[dict[str, Any]]:
+        """前置操作建出的单据回执（单号、供应商、前置完成时的状态和版本），供评分核对单号来源。
+
+        状态取前置完成后的快照（`import_wms` 不返回单据，跟踪的回执可能还是旧状态）。
+        """
+        return [
+            {
+                "po_no": order["po_no"],
+                "supplier_id": order.get("supplier_id") or supplier,
+                "status": snapshot.get(order["po_no"], order.get("status")),
+                "version": order.get("version"),
+                "source": "setup",
+            }
+            for supplier, order in self.orders.items()
+            if order.get("po_no")
+        ]
+
     def _current(self, spec: dict[str, Any]) -> dict[str, Any]:
         tracked = self.orders.get(spec["supplier"])
         if tracked is None:

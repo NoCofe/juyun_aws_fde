@@ -427,6 +427,8 @@ class RuleConclusion:
     supplier: tuple[str, str] | None = None  # 结论所指的供应商（编号、名称），供下一轮指代
     # W8：结论里某商品行的数量上限（商品名称、数量）；回答建议减少的数量不能超过它。
     qty_limit: tuple[str, int] | None = None
+    # W8 Step 58：结论所指的草稿或采购单的必要事实，写进 rule_first 步骤的 facts。
+    order_facts: dict[str, Any] | None = None
 
     @property
     def label(self) -> str:
@@ -442,6 +444,25 @@ _DECREASE_HINT = (
     "规则结论只说明聊天里不能改草稿。按系统提示词「改数量」一节仍要查草稿和方案，写出最多还能减少"
     "的金额（草稿合计减起订额）、判定金额和本人确认后是否需要经理审批。"
 )
+
+
+def order_facts(order: PurchaseOrder) -> dict[str, Any]:
+    """规则结论所指单据的必要事实（运行记录用，W8 Step 58）。
+
+    单号、供应商、状态、版本、金额和审批去向，都取自数据库里的这张单。
+    """
+    decision = order.decision_amount_cny
+    return {
+        "po_no": order.po_no,
+        "supplier_id": order.supplier_id,
+        "status": order.status,
+        "version": order.version,
+        "current_total_cny": str(order.current_total_cny),
+        "suggested_total_cny": str(order.suggested_total_cny),
+        "decision_amount_cny": str(decision),
+        "moa_cny": str(order.moa_cny),
+        "needs_approval": needs_approval(decision),
+    }
 
 
 def _manual_facts(user: AppUserView) -> tuple[tuple[str, ...], ...]:
@@ -615,6 +636,7 @@ def _execute_draft(
         _draft_step(receipt),
         known_po_nos=(voided,) if voided else (),
         supplier=pair,
+        order_facts=order_facts(order),
     )
 
 
@@ -640,6 +662,7 @@ def _draft_pointer(
         (("本人确认",), (order.po_no,), (money(decision),), _route_facts(decision)),
         known_po_nos=(order.po_no,),
         supplier=(order.supplier_id, view["supplier_name"]),
+        order_facts=order_facts(order),
     )
 
 
@@ -754,6 +777,7 @@ def _edit_conclusion(db: Session, user: AppUserView, text: str) -> RuleConclusio
             known_po_nos=(po_no,),
             supplier=pair,
             qty_limit=(name, qty),
+            order_facts={**order_facts(order), "max_reducible_cny": str(reducible)},
         )
 
     if increase:
@@ -1033,6 +1057,8 @@ def contradictions(reply: str, rule: RuleConclusion) -> list[str]:
 
 
 def _rule_step(rule: RuleConclusion, outcome: str, started: datetime) -> AgentStepResult:
+    """规则优先步骤；结论指向某张草稿或采购单时，它的必要事实写进 ``facts``（W8 Step 58）。"""
+    facts = {"intent": rule.intent, **rule.order_facts} if rule.order_facts else None
     return AgentStepResult(
         type="guard",
         name=RULE_FIRST_NAME,
@@ -1040,6 +1066,7 @@ def _rule_step(rule: RuleConclusion, outcome: str, started: datetime) -> AgentSt
         output_summary=outcome,
         started_at=started,
         caller="rule_first",
+        facts=facts,
     )
 
 
@@ -1287,6 +1314,11 @@ def _agent_chat(
             sources = _merge_sources(rule.answer.sources, sources)
             outcome = "Agent 回答保留了规则结论的关键事实"
         steps.append(_rule_step(rule, outcome, rule_started))
+    if reply != guard.NO_ACCESS:
+        # 总览回答漏掉今天不补、有关联订单的本人供应商时，按工具事实补一行（W8 Step 58）。
+        reply, overview_step = guard.complete_overview(db, reply, tool_steps)
+        if overview_step is not None:
+            steps.append(overview_step)
     if po_no and not any(link.href == f"/orders/{quote(po_no, safe='')}" for link in links):
         links = [*links, _link(_DRAFT_LINK, "/orders", po_no)]
     record = runs.TurnRecord(

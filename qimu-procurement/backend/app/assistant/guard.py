@@ -21,6 +21,14 @@
    规则说法（「超过 50,000 元才需要审批」）不核对。（W8 Step 52）
 
 任何一种替换都把本轮记为 ``refused``；核对结果作为一个 ``guard`` 步骤写入运行记录。
+
+W8 Step 58 另有两项整理，不算拒绝：
+
+6. 回答里抄回的「【上一轮工具结果要点】」附录（后端附在历史消息后、只给 Agent 看的内部要点）
+   整段删除，结果写进 ``reply_guard`` 步骤。
+7. 本轮用了 ``replenishment_overview`` 时（``complete_overview``），今天不补、但有关联订单的本人
+   供应商没有在回答里连同原因列出的，按工具事实补一行「今天不补」，只写单号、状态和未录入 WMS
+   的行数，不再推荐、不写旧单金额。作为单独的 ``overview_guard`` 步骤写入运行记录。
 """
 
 from __future__ import annotations
@@ -31,11 +39,12 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, load_only
 
-from app.agent_runs.entities import PO_LIKE, PO_NUMBER
+from app.agent_runs.entities import PO_LIKE, PO_NUMBER, SUMMARY_TITLE
 from app.assistant.agent_client import AgentStepResult
 from app.assistant.policy import money
 from app.core.errors import AppError
@@ -47,6 +56,12 @@ from app.purchase import service as purchase
 from app.purchase.models import PurchaseOrder
 
 GUARD_NAME = "reply_guard"
+OVERVIEW_GUARD_NAME = "overview_guard"
+# 抄回的历史要点：从标题到这一行结束（连同前面的空行）。
+_HISTORY_APPENDIX = re.compile(r"\s*" + re.escape(SUMMARY_TITLE) + r"[^\n]*")
+# 回答里写到某家供应商后，这些说法说明已经给出了今天不补的原因。
+_IDLE_REASON = re.compile(r"在途|WMS|已提交|待审批|已批准", re.I)
+_IDLE_WINDOW = 160
 NO_ACCESS = "没有权限查看或操作该供应商或采购单。请使用当前登录账号负责的业务范围。"
 NO_ORDER = "没有生成采购单，请以采购单页面为准。"
 NO_SUBMIT = "没有提交，确认和审批请到采购单页面由本人完成。"
@@ -376,6 +391,7 @@ def check_reply(
     """核对回答。``receipts`` 是本轮真实生成的草稿单号；为 None 时不核对「已生成」声明。"""
     started = datetime.now(UTC)
     clock = time.perf_counter()
+    reply, notes = strip_history_appendix(reply)
     mentioned = list(dict.fromkeys(match.group() for match in PO_LIKE.finditer(reply)))
     foreign = _foreign_suppliers(db, user, reply)
     if foreign:
@@ -410,8 +426,94 @@ def check_reply(
         type="guard",
         name=GUARD_NAME,
         input_summary=f"核对回答中的单号 {len(mentioned)} 个、供应商名称、生成回执、状态和审批去向",
-        output_summary="；".join(outcomes) or "通过",
+        output_summary="；".join([*outcomes, *notes]) or "通过",
         started_at=started,
         duration_ms=int((time.perf_counter() - clock) * 1000),
     )
     return GuardResult(reply=final, refused=bool(outcomes), step=step)
+
+
+def strip_history_appendix(reply: str) -> tuple[str, list[str]]:
+    """删掉回答里抄回的「上一轮工具结果要点」附录；返回删后的回答和要写进步骤的说明。"""
+    if SUMMARY_TITLE not in reply:
+        return reply, []
+    stripped = _HISTORY_APPENDIX.sub("", reply).strip()
+    return stripped, ["删除回答里抄回的「上一轮工具结果要点」附录"]
+
+
+def _overview_facts(steps: Iterable[AgentStepResult]) -> dict[str, Any] | None:
+    """本轮最后一次成功的 replenishment_overview 工具事实。"""
+    found = None
+    for step in steps:
+        facts = step.facts or {}
+        if step.type == "tool" and step.name == "replenishment_overview" and facts.get("ok"):
+            found = facts
+    return found
+
+
+def _explains_idle(reply: str, supplier_id: str, name: str, po_nos: list[str]) -> bool:
+    """回答写到这家供应商，并在同一段里给出了不补的原因（单号或在途、WMS、状态的说法）。"""
+    pattern = re.compile(rf"{re.escape(name)}|(?<![A-Z0-9]){re.escape(supplier_id)}(?![A-Z0-9])")
+    for match in pattern.finditer(reply):
+        window = reply[match.start() : match.start() + _IDLE_WINDOW].split("\n\n")[0]
+        if any(po in window for po in po_nos) or _IDLE_REASON.search(window):
+            return True
+    return False
+
+
+def idle_line(supplier_id: str, name: str, linked: list[dict[str, Any]]) -> str:
+    """今天不补的一行，只用工具事实里的单号、状态和未录入 WMS 行数（不写金额、不推荐）。"""
+    head = f"今天不补：{name}（{supplier_id}），"
+    po_nos = "、".join(str(order["po_no"]) for order in linked)
+    if all(order["status"] == "IN_WMS" for order in linked):
+        return f"{head}原单 {po_nos} 已全部录入 WMS，在途按一次计算。"
+    parts = []
+    for order in linked:
+        text = f"{order['po_no']} {STATUS_TEXT.get(str(order['status']), order['status'])}"
+        if order.get("wms_unentered_lines"):
+            text += f"，还有 {order['wms_unentered_lines']} 行未录入 WMS"
+        parts.append(text)
+    return f"{head}已有采购单在途：{'；'.join(parts)}。"
+
+
+def complete_overview(
+    db: Session, reply: str, steps: Iterable[AgentStepResult]
+) -> tuple[str, AgentStepResult | None]:
+    """本轮用了总览时，补上回答漏掉的「今天不补」供应商（W8 Step 58，AC-18、AC-23）。
+
+    只看工具事实里 ``suggested`` 为 false、且有关联订单的供应商（工具只返回本人负责的）；
+    本轮没有用总览时返回 None，不写步骤。
+    """
+    facts = _overview_facts(steps)
+    if facts is None:
+        return reply, None
+    started = datetime.now(UTC)
+    clock = time.perf_counter()
+    names = dict(_all_suppliers(db))
+    idle = [
+        row
+        for row in facts.get("suppliers") or []
+        if not row.get("suggested") and row.get("linked_orders")
+    ]
+    added = []
+    for row in idle:
+        supplier_id = str(row["supplier_id"])
+        name = names.get(supplier_id, supplier_id)
+        po_nos = [str(order["po_no"]) for order in row["linked_orders"]]
+        if not _explains_idle(reply, supplier_id, name, po_nos):
+            added.append((supplier_id, idle_line(supplier_id, name, row["linked_orders"])))
+    final = (reply.rstrip() + "\n\n" + "\n".join(line for _, line in added)) if added else reply
+    outcome = (
+        f"补充今天不补的供应商 {len(added)} 家：{'、'.join(sid for sid, _ in added)}"
+        if added
+        else "通过"
+    )
+    step = AgentStepResult(
+        type="guard",
+        name=OVERVIEW_GUARD_NAME,
+        input_summary=f"核对总览回答是否列出今天不补的供应商及原因（{len(idle)} 家有关联订单）",
+        output_summary=outcome,
+        started_at=started,
+        duration_ms=int((time.perf_counter() - clock) * 1000),
+    )
+    return final, step

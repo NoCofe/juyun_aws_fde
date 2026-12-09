@@ -71,7 +71,7 @@ def test_fingerprint_is_stable_and_changes_with_inputs(tmp_path, dataset, golden
     (tmp_path / "v5.md").write_text("提示词 A", encoding="utf-8")
     first = _fingerprint(dataset, golden, tmp_path)
     assert first == _fingerprint(dataset, golden, tmp_path)
-    assert first["golden_sha256"] == golden.sha256 and first["scorer_version"] == "scorers-v2.0"
+    assert first["golden_sha256"] == golden.sha256 and first["scorer_version"] == "scorers-v2.1"
     assert first["dataset"] == dataset.describe() and first["data_seed_sha256"] == data_seed()
     (tmp_path / "v5.md").write_text("提示词 B", encoding="utf-8")
     assert _fingerprint(dataset, golden, tmp_path)["id"] != first["id"]

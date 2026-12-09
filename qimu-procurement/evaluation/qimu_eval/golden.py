@@ -39,6 +39,7 @@ CHECK_TYPES = frozenset(
         "wms_remaining",
         "term_binding",
         "reduce_qty_limit",
+        "max_reduce",
         "source",
         "tool_used",
         "create_draft",

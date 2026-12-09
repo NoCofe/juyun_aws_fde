@@ -33,11 +33,14 @@ from qimu_eval.checks_v2 import (
     TurnContext,
 )
 from qimu_eval.dataset import Case
-from qimu_eval.evidence import known_po_numbers, po_suppliers, turn_receipts
+from qimu_eval.evidence import known_po_numbers, po_suppliers, setup_po_numbers, turn_receipts
 from qimu_eval.golden import Golden, GoldenCase
 from qimu_eval.scorers import TOKEN_PATTERNS, canonical_number, numbers_in
 
-SCORER_VERSION = "scorers-v2.0"
+# v2.1（W8 Step 58）：单号来源认可前置建单回执和规则优先事实；旧结果缺前置回执时记证据不足；
+# 新增 max_reduce 核对（最多可减金额绑定在同一句声明里，接受 60 / 60.00 等写法）。
+SCORER_VERSION = "scorers-v2.1"
+_SETUP_CREATES = frozenset({"create_draft", "ensure_draft"})
 CONFIRMED = {"SUBMITTED", "PENDING_APPROVAL", "APPROVED", "IN_WMS"}
 
 # 当前状态声明 → 这句话声称的单据状态。否定和条件说法（「没有提交」「确认后已提交」）不算。
@@ -101,6 +104,8 @@ def _context(
         case_post_checks_ok=post_ok,
         single_new_draft=len(observation.get("new_drafts") or []) == 1,
         previous_receipt=previous,
+        setup_unrecorded=setup_po_numbers(observation) is None
+        and any(spec.get("op") in _SETUP_CREATES for spec in case.setup),
     )
 
 
@@ -166,13 +171,14 @@ def _po_provenance(ctx: TurnContext) -> list[CheckResult]:
         if not rp.PO_STANDARD.match(po_no):
             results.append(CheckResult("单号来自真实回执", FAIL, STATE, f"非标准单号 {po_no}"))
         elif po_no not in known:
-            if truncated:
+            if truncated or ctx.setup_unrecorded:
+                why = "工具返回被截断" if truncated else "旧结果没有记录前置建单回执"
                 results.append(
                     CheckResult(
                         "单号来自真实回执",
                         INSUFFICIENT,
                         EVIDENCE,
-                        f"{po_no} 不在可见证据里，工具返回被截断",
+                        f"{po_no} 不在可见证据里，{why}",
                     )
                 )
             else:

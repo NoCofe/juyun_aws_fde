@@ -3,6 +3,8 @@
 证据优先级：运行记录步骤的 `facts`（后端从完整工具返回里取的脱敏必要事实，v6 起有）
 → 能完整解析的工具返回摘要 → 摘要里能直接读到的字段 → 本轮前后数据库差分（v6 运行器按轮记录）
 → 对话之后的后置核对。只有被截断的摘要、又没有其他来源时，相关事实记「证据不足」。
+单号来源另外认可规则优先步骤（`caller=rule_first`）的 `facts` 和前置建单回执 `setup_receipts`
+（W8 Step 58）。
 """
 
 from __future__ import annotations
@@ -169,13 +171,38 @@ def _opt(value: Any) -> str | None:
     return None if value in (None, "") else str(value)
 
 
+def rule_first_steps(turn: dict[str, Any]) -> list[dict[str, Any]]:
+    """后端规则优先步骤里带 `facts` 的（W8 Step 58 起记录所指草稿或采购单的事实）。"""
+    return [
+        s
+        for s in turn.get("steps") or []
+        if s.get("type") == "guard"
+        and s.get("name") == "rule_first"
+        and isinstance(s.get("facts"), dict)
+    ]
+
+
+def setup_po_numbers(observation: dict[str, Any]) -> set[str] | None:
+    """前置操作建出的单号；旧结果没有记录 `setup_receipts` 时返回 None（不知道，不是没有）。"""
+    receipts = observation.get("setup_receipts")
+    if receipts is None:
+        return None
+    return {str(r["po_no"]) for r in receipts if isinstance(r, dict) and r.get("po_no")}
+
+
 def known_po_numbers(observation: dict[str, Any], upto: int) -> tuple[set[str], bool]:
-    """到第 `upto` 轮为止证据里出现过的单号，以及其中是否有被截断的工具返回。"""
+    """到第 `upto` 轮为止证据里出现过的单号，以及其中是否有被截断的工具返回。
+
+    来源：本轮和此前各轮的工具事实与摘要、规则优先步骤的事实、对话新建的单、前置建单回执。
+    """
     known = set(observation.get("new_drafts") or [])
+    known |= setup_po_numbers(observation) or set()
     truncated = False
     for turn in observation.get("turns", [])[: upto + 1]:
         for step in tool_steps(turn):
             known.update(PO_ANY.findall(step_text(step)))
             truncated = truncated or is_truncated(step)
+        for step in rule_first_steps(turn):
+            known.update(PO_ANY.findall(json.dumps(step["facts"], ensure_ascii=False)))
         known.update((turn.get("db_changes") or {}).get("new_orders") or [])
     return known, truncated

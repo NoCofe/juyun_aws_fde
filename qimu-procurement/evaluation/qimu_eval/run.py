@@ -18,6 +18,7 @@ v6 起（计划 Step 50）：
 - 每轮有端到端总时限（`--turn-timeout`），记录出错阶段和耗时；建单轮超时先查回执再决定是否重试；
 - 按轮保存 `ChatReply.sources`、`links`，本轮前后数据库差分（`db_changes`），运行记录步骤里的
   `facts` 和 `caller` 原样保留；同时用 v1 和 v2（golden-v2）两套口径打分；
+- 前置操作建出的单据回执记在 `setup_receipts`（W8 Step 58），v2 据此认可答复里的前置单号；
 - `--no-judge` 跑完后用 `--judge-replay <结果文件>` 单独补评审。
 """
 
@@ -237,6 +238,7 @@ def run_case(
         for spec in case.setup:
             pre.apply(spec)
         before = pre.snapshot()
+        observation["setup_receipts"] = pre.receipts(before)
         phase("setup", started)
         state: dict[str, Any] = {}
         previous = before

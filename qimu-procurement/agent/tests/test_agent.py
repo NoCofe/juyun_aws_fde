@@ -196,6 +196,15 @@ def test_v4_to_v6_requests_are_accepted_and_v7_rejected() -> None:
         parse_request(request_payload(prompt_version="v7"))
 
 
+def test_v6_prompt_lists_idle_suppliers_and_never_repeats_history_points() -> None:
+    """W8 Step 58：今天不补的供应商连同原因列出（AC-18、AC-23）；不抄历史要点（AC-04）。"""
+    v6 = load_prompt("v6")
+    assert "`suggested` 为 false 的供应商必须逐家列出" in v6
+    assert "今天不补：名称（编号），原因" in v6
+    assert "永远不要写「【上一轮工具结果要点】」" in v6
+    assert "W8 Step 58" not in v6  # 修订注释不发给模型
+
+
 def test_v6_prompt_uses_new_tool_returns_and_drops_forced_my_orders() -> None:
     v5, v6 = load_prompt("v5"), load_prompt("v6")
     # v5 要求总览必调 my_orders，导致本人旧单金额被当成今天的建议（AC-18、AC-23）；v6 去掉。
