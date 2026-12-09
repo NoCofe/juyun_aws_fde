@@ -104,18 +104,24 @@ build_backend() {
 
 migrate_and_seed() {
   local dir="$RELEASE_DIR/qimu-procurement/backend" first_run=0
-  [ -f "$DB_FILE" ] || first_run=1
-  if [ "$first_run" = 0 ]; then
+  # 首次部署以「是否导入过初始数据」为准：上次首次部署中途失败时，库文件可能已建好但没有数据。
+  [ -f "$DATA_DIR/.seeded" ] || first_run=1
+  if [ -f "$DB_FILE" ]; then
     cp -p "$DB_FILE" "$DATA_DIR/qimu.db.bak-$RELEASE_ID"
     ls -1t "$DATA_DIR"/qimu.db.bak-* | tail -n +6 | xargs -r rm -f
   fi
   # 用 systemd-run 带上服务的 EnvironmentFile 执行，密钥不出现在命令行；种子数据取本次发布目录。
+  # systemd 中 EnvironmentFile 的值会覆盖 --setenv，所以用排在后面的第二个 EnvironmentFile 改 QM_SEED_DIR
+  # （首次部署时 current 还不存在）。
+  printf 'QM_SEED_DIR=%s\n' "$RELEASE_DIR/test-data" > "$RELEASE_DIR/seed.env"
+  chmod 0644 "$RELEASE_DIR/seed.env"
   local run=(systemd-run --quiet --wait --pipe --collect --uid=qimu --gid=qimu
     "--working-directory=$dir" "--property=EnvironmentFile=$ENV_DIR/backend.env"
-    "--setenv=QM_SEED_DIR=$RELEASE_DIR/test-data")
+    "--property=EnvironmentFile=$RELEASE_DIR/seed.env")
   "${run[@]}" "$dir/.venv/bin/alembic" upgrade head
   if [ "$first_run" = 1 ]; then
     "${run[@]}" "$dir/.venv/bin/python" -m app.seed reset
+    touch "$DATA_DIR/.seeded"
     log "首次部署：已按迁移建库并导入初始数据"
   else
     log "已有数据库：已备份并升级到最新迁移（未重置数据）"

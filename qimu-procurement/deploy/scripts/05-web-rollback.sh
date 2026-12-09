@@ -13,7 +13,7 @@ require_identity
 
 target="${1:-}"
 if [ -n "$target" ] && ! [[ "$target" =~ ^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12,40}$ ]]; then
-  die "发布编号格式不对：$target（例如 20261208T101500Z-0123456789ab）"
+  die "发布编号格式不对：${target}（例如 20261208T101500Z-0123456789ab）"
 fi
 restore_db="${RESTORE_DB:-no}"
 case "$restore_db" in yes|no) ;; *) die "RESTORE_DB 只能是 yes 或 no" ;; esac
@@ -36,7 +36,7 @@ mapfile -t releases < <(find "$APP_ROOT/releases" -mindepth 1 -maxdepth 1 -type 
 log "已有发布（旧到新）："
 found=0
 for r in "${releases[@]}"; do
-  if [ "$r" = "$current" ]; then log "  $r（当前）"; found=1; else log "  $r"; fi
+  if [ "$r" = "$current" ]; then log "  ${r}（当前）"; found=1; else log "  $r"; fi
 done
 [ "$found" = 1 ] || fail "current 指向的 $current 不在发布目录中"
 
@@ -54,7 +54,7 @@ dir="$APP_ROOT/releases/$TARGET"
 [ -f "$dir/qimu-procurement/frontend/.next/BUILD_ID" ] || fail "$TARGET 的前端没有构建完成"
 
 backup=$(ls -1t "$DATA_DIR"/qimu.db.bak-* 2>/dev/null | head -n 1 || true)
-log "当前：$current；回退到：$TARGET"
+log "当前：${current}；回退到：$TARGET"
 if [ "$RESTORE_DB" = yes ]; then
   [ -n "$backup" ] || fail "没有数据库备份（$DATA_DIR/qimu.db.bak-*）"
   log "将恢复数据库备份：$(basename "$backup")（当前数据库先另存一份）"
@@ -63,7 +63,7 @@ else
 fi
 printf 'ROLLBACK_CURRENT=%s\nROLLBACK_TARGET=%s\n' "$current" "$TARGET"
 [ "$MODE" = apply ] || exit 0
-[ "$current" = "$EXPECT_CURRENT" ] || fail "当前发布已变为 $current，与确认时不同，已停止"
+[ "$current" = "$EXPECT_CURRENT" ] || fail "当前发布已变为 ${current}，与确认时不同，已停止"
 
 if [ "$RESTORE_DB" = yes ]; then
   systemctl stop qimu-backend
@@ -109,7 +109,7 @@ run_remote() {
     "CloudWatchOutputEnabled=true,CloudWatchLogGroupName=/$PROJECT/web" \
     --query Command.CommandId --output text) || { log "SSM 命令发送失败"; return 1; }
   [ -n "$command_id" ] || { log "SSM 没有返回命令编号"; return 1; }
-  log "SSM 命令 $command_id（$mode）已发送，等待完成"
+  log "SSM 命令 ${command_id}（${mode}）已发送，等待完成"
   for _ in $(seq 1 90); do
     status=$(aws ssm get-command-invocation --command-id "$command_id" --instance-id "$instance" \
       --query Status --output text 2>/dev/null || echo Pending)

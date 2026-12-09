@@ -43,7 +43,9 @@ fi
 aws xray update-indexing-rule --name Default \
   --rule '{"Probabilistic": {"DesiredSamplingPercentage": 1}}' --query 'IndexingRule.Name' --output text
 
-for group in $(aws logs describe-log-groups --log-group-name-prefix /aws/bedrock-agentcore/runtimes/ \
+# 只改本项目 Runtime 的日志组；账号里其他 Runtime（如 qimu_procurement_agent、openclawEnterprise）不碰。
+for group in $(aws logs describe-log-groups \
+    --log-group-name-prefix "/aws/bedrock-agentcore/runtimes/${AGENT_PROJECT}_${AGENT_RUNTIME}-" \
     --query 'logGroups[].logGroupName' --output text); do
   aws logs put-retention-policy --log-group-name "$group" --retention-in-days 30
   log "日志组 $group 保留 30 天"

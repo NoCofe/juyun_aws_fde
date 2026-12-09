@@ -16,9 +16,13 @@ GATE_CMD="${GATE_CMD:-uv run --project $QIMU_DIR/evaluation python -m qimu_eval.
 
 runtime_arn() {
   local arn
-  arn=$(cd "$AGENT_DIR" && agentcore status --json 2>/dev/null \
-    | jq -r '[.resources[]? | select(.resourceType == "runtime" or .resourceType == "agent")
-              | .arn // empty] | first // empty')
+  # agentcore status --json 在 JSON 后面可能追加「Update available」提示，只取 JSON 部分。
+  arn=$( (cd "$AGENT_DIR" && agentcore status --json 2>/dev/null || true) \
+    | sed -n '/^{/,/^}/p' \
+    | jq -r --arg name "$AGENT_RUNTIME" \
+        '([.deployedState.targets[]?.resources.runtimes[$name]?.runtimeArn // empty]
+          + [.resources[]? | select(.resourceType == "agent" or .resourceType == "runtime")
+             | .identifier // .arn // empty]) | first // empty' 2>/dev/null || true)
   if [ -z "$arn" ]; then
     arn=$(aws ssm get-parameter --name "$PARAM_PATH/agent/runtime-arn" \
       --query Parameter.Value --output text 2>/dev/null || true)

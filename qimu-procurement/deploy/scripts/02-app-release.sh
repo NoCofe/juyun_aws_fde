@@ -53,7 +53,7 @@ case "$prompt_version" in v[1-5]) ;; *) die "AGENT_PROMPT_VERSION 只能是 v1 �
 put_string_param "$PARAM_PATH/assistant-mode" "$mode"
 put_string_param "$PARAM_PATH/agent/qualifier" "$qualifier"
 put_string_param "$PARAM_PATH/agent/prompt-version" "$prompt_version"
-log "助手模式：$mode；Agent 端点：$qualifier；提示词版本：$prompt_version"
+log "助手模式：${mode}；Agent 端点：${qualifier}；提示词版本：$prompt_version"
 if [ "$mode" = agentcore ] && [ "$qualifier" = STAGING ]; then
   log "注意：后端连 STAGING（未通过发布门禁），对话页会显示预发提示"
 fi
