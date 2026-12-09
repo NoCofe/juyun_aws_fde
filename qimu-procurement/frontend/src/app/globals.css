@@ -2,6 +2,8 @@
 @import "../styles/components.css";
 @import "../styles/workflow.css";
 @import "../styles/replenishment.css";
+@import "../styles/assistant.css";
+@import "../styles/agent-runs.css";
 
 * {
   box-sizing: border-box;

@@ -1,0 +1,13 @@
+{
+  "reply": "数据截至 2026-12-07 06:00。今天需要补货的供应商：\n1. 北岸布艺：合计 8,060 元，已达起订额 8,000（2026-01-01 生效），可生成草稿后本人确认。\n2. 暖居电器：合计 20,712 元，达标。\n3. 山川家具：合计 50,420 元，达标，超过 50,000 元，本人确认后转经理审批。\n4. 明光灯饰：合计 6,430 元，未达起订额 10,000，差 3,570 元，不能生成草稿。\n5. 云栖厨具：合计 4,378 元，达标。\n不粘炒锅在途足够，不补。",
+  "sources": [{"title": "补货规则说明", "reference": "业务需求 §6 · R-01、R-15"}],
+  "links": [{"label": "查看今日补货", "href": "/replenishment"}],
+  "context": null,
+  "session_id": "sess-ac01",
+  "turn_id": 101,
+  "steps": [
+    {"type": "model", "name": "us.amazon.nova-2-lite-v1:0", "duration_ms": 1800},
+    {"type": "tool", "name": "replenishment_overview", "duration_ms": 120},
+    {"type": "model", "name": "us.amazon.nova-2-lite-v1:0", "duration_ms": 2400}
+  ]
+}

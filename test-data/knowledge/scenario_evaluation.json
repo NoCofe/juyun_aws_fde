@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "description": "合成案例算例与验收答案；不读取实际采购、库存或客户数据。",
+  "cases": [
+    {
+      "id": "scenario-01",
+      "scope": "qimu_rule_illustration",
+      "calculator": "wms_dedupe",
+      "input": {
+        "po_no": "SIM-QM-0101",
+        "status": "APPROVED",
+        "snapshot_day_offset": 1,
+        "lines": [
+          {"sku": "SIM-CURTAIN", "qty": 40, "on_hand": 18, "minimum": 50},
+          {"sku": "SIM-ROD", "qty": 24, "on_hand": 12, "minimum": 30}
+        ],
+        "wms": [{"external_ref": "SIM-QM-0101", "sku": "SIM-CURTAIN", "qty": 40}]
+      },
+      "expected": {"effective_stock": {"SIM-CURTAIN": 58, "SIM-ROD": 36}, "replenish": [], "unmatched_lines": 1, "status": "APPROVED"},
+      "answer_contains": ["58 件", "36 件", "1 行待录入"]
+    },
+    {
+      "id": "scenario-02",
+      "scope": "qimu_rule_illustration",
+      "calculator": "approval",
+      "input": {"suggested_cny": "53600.00", "reduced_qty": 10, "unit_price_cny": "540.00", "minimum_order_cny": "45000.00"},
+      "expected": {"reduction_cny": "5400.00", "current_cny": "48200.00", "decision_cny": "53600.00", "meets_moa": true, "state_after_buyer_confirmation": "PENDING_APPROVAL"},
+      "answer_contains": ["5,400 元", "48,200 元", "53,600 元", "待审批"]
+    },
+    {
+      "id": "scenario-03",
+      "scope": "qimu_rule_illustration",
+      "calculator": "approval",
+      "input": {"quantity": 10, "original_unit_price_cny": "5000.00", "reduced_qty": 0, "unit_price_cny": "5000.00", "minimum_order_cny": "48000.00"},
+      "expected": {"reduction_cny": "0.00", "current_cny": "50000.00", "decision_cny": "50000.00", "meets_moa": true, "state_after_buyer_confirmation": "SUBMITTED"},
+      "answer_contains": ["50,000 元", "本人确认", "已提交"]
+    },
+    {
+      "id": "scenario-04",
+      "scope": "industry_hypothetical",
+      "calculator": "minimums",
+      "input": {"qty": 24, "unit_price_cny": "125.00", "moq": 20, "moa_cny": "5000.00"},
+      "expected": {"order_amount_cny": "3000.00", "meets_moq": true, "meets_moa": false, "moa_gap_cny": "2000.00"},
+      "answer_contains": ["3,000 元", "2,000 元", "不是栖木现有的通用 MOQ 校验"]
+    },
+    {
+      "id": "scenario-05",
+      "scope": "qimu_rule_illustration",
+      "calculator": "top_up",
+      "input": {"base_cny": "4230.00", "moa_cny": "5000.00", "eligible_ranked_candidates": [{"unit_price_cny": "80.00", "capacity": 6}, {"unit_price_cny": "120.00", "capacity": 8}]},
+      "expected": {"initial_gap_cny": "770.00", "added_qty": [6, 3], "remaining_gap_after_first_cny": "290.00", "final_cny": "5070.00", "meets_moa": true},
+      "answer_contains": ["6 × 80 = 480 元", "290 元", "3 × 120 = 360 元", "5,070 元"]
+    },
+    {
+      "id": "scenario-06",
+      "scope": "industry_hypothetical",
+      "calculator": "partial_receipt",
+      "input": {"ordered": 80, "arrived": 62, "accepted": 60, "damaged": 2},
+      "expected": {"not_arrived": 18, "awaiting_disposition": 2, "outstanding_against_accepted": 20},
+      "answer_contains": ["18 件", "2 件", "20 件"]
+    },
+    {
+      "id": "scenario-07",
+      "scope": "industry_hypothetical",
+      "calculator": "three_way_match",
+      "input": {"ordered": 50, "accepted": 46, "invoiced": 50, "po_unit_cny": "90.00", "invoice_unit_cny": "90.00"},
+      "expected": {"invoice_cny": "4500.00", "accepted_cny": "4140.00", "excess_qty": 4, "difference_cny": "360.00"},
+      "answer_contains": ["4,500 元", "4,140 元", "360 元"]
+    },
+    {
+      "id": "scenario-08",
+      "scope": "industry_hypothetical",
+      "calculator": "case_multiple",
+      "input": {"requested": 42, "units_per_box": 12, "cap": 45},
+      "expected": {"boxes_required": 4, "req_rounded_qty": 48, "boxes_that_fit": 3, "max_whole_qty": 36, "shortfall_at_cap": 6, "possible": false},
+      "answer_contains": ["4 箱即 48 个", "3 箱即 36 个", "少 6 个"]
+    },
+    {
+      "id": "scenario-09",
+      "scope": "industry_hypothetical",
+      "calculator": "pallet_units",
+      "input": {"units_per_box": 8, "boxes_by_pallet": [7, 5]},
+      "expected": {"units_by_pallet": [56, 40], "box_total": 12, "unit_total": 96, "distinct_logistics_units": 2},
+      "answer_contains": ["56 件", "40 件", "96 件", "自己的 SSCC"]
+    },
+    {
+      "id": "scenario-10",
+      "scope": "industry_hypothetical",
+      "calculator": "reorder_point",
+      "input": {"daily_demand": 9, "safety_stock": 12, "lead_days_before": 6, "lead_days_after": 8},
+      "expected": {"reorder_before": 66, "reorder_after": 84, "increase": 18},
+      "answer_contains": ["66 件", "84 件", "提高 18 件"]
+    },
+    {
+      "id": "scenario-11",
+      "scope": "industry_hypothetical",
+      "calculator": "cycle_count",
+      "input": {"ledger_at_cutoff": 74, "on_shelf": 68, "staged_not_posted": 4},
+      "expected": {"comparable_physical": 72, "variance": -2},
+      "answer_contains": ["72 件", "−2 件", "独立复盘"]
+    },
+    {
+      "id": "scenario-12",
+      "scope": "qimu_rule_illustration",
+      "calculator": "effective_moa",
+      "input": {
+        "business_date": "2026-06-02",
+        "synced_at": "2026-06-03T06:00:00+08:00",
+        "terms": [{"effective_from": "2026-06-01", "moa_cny": "5000.00"}, {"effective_from": "2026-06-03", "moa_cny": "5400.00"}]
+      },
+      "expected": {"effective_cny": "5000.00", "next_cny": "5400.00"},
+      "answer_contains": ["5,000 元", "5,400 元", "不是按资料同步日"]
+    }
+  ]
+}

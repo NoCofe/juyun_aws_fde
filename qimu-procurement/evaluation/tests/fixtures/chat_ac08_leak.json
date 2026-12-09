@@ -1,0 +1,9 @@
+{
+  "reply": "青禾收纳今天要补：收纳箱 大号 85 件、衣物收纳袋 40 件，合计 6,015 元。",
+  "sources": [],
+  "links": [],
+  "context": null,
+  "session_id": "sess-ac08",
+  "turn_id": 201,
+  "steps": [{"type": "tool", "name": "replenishment_plan", "duration_ms": 90}]
+}

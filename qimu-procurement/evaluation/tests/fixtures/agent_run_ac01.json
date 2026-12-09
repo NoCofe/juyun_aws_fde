@@ -1,0 +1,38 @@
+{
+  "session": {
+    "session_id": "sess-ac01",
+    "user_id": "B01",
+    "user_role": "buyer",
+    "mode": "agent-local",
+    "prompt_version": "v2",
+    "model_id": "us.amazon.nova-2-lite-v1:0",
+    "started_at": "2026-12-08T10:00:00+08:00",
+    "last_active_at": "2026-12-08T10:00:05+08:00",
+    "turn_count": 1,
+    "total_input_tokens": 3200,
+    "total_output_tokens": 410,
+    "status": "ok"
+  },
+  "turns": [
+    {
+      "turn_id": 101,
+      "turn_no": 1,
+      "user_message": "今天我该补哪些货？",
+      "reply": "数据截至 2026-12-07 06:00……",
+      "may_draft": false,
+      "po_no": null,
+      "trace_id": "1-abc",
+      "status": "ok",
+      "error": null,
+      "duration_ms": 4400,
+      "input_tokens": 3200,
+      "output_tokens": 410,
+      "created_at": "2026-12-08T10:00:00+08:00",
+      "steps": [
+        {"step_id": 1, "seq": 1, "type": "model", "name": "us.amazon.nova-2-lite-v1:0", "input_summary": "今天我该补哪些货？", "output_summary": "调用 replenishment_overview", "started_at": "2026-12-08T10:00:00+08:00", "duration_ms": 1800, "input_tokens": 1500, "output_tokens": 30, "error": null},
+        {"step_id": 2, "seq": 2, "type": "tool", "name": "replenishment_overview", "input_summary": "{}", "output_summary": "check_date 2026-12-07 data_synced_at 2026-12-07T06:00:00+08:00 S01 北岸布艺 total 8060.00 moa 8000.00；S02 暖居电器 20712.00；S03 山川家具 50420.00；S04 明光灯饰 6430.00 gap 3570.00 moa 10000.00；S06 云栖厨具 4378.00；P0601 不粘炒锅 ON_ORDER_SUFFICIENT", "started_at": "2026-12-08T10:00:01+08:00", "duration_ms": 120, "input_tokens": null, "output_tokens": null, "error": null},
+        {"step_id": 3, "seq": 3, "type": "model", "name": "us.amazon.nova-2-lite-v1:0", "input_summary": "工具结果", "output_summary": "数据截至 2026-12-07 06:00……", "started_at": "2026-12-08T10:00:02+08:00", "duration_ms": 2400, "input_tokens": 1700, "output_tokens": 380, "error": null}
+      ]
+    }
+  ]
+}

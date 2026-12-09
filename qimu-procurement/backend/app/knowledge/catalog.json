@@ -1,0 +1,322 @@
+[
+  {
+    "id": "industry_min_max",
+    "title": "Min/Max 最低—最高库存补货",
+    "aliases": [
+      "min/max",
+      "min max",
+      "最小最大库存",
+      "最高最低库存法",
+      "库存上下限",
+      "最低最高库存补货",
+      "补到最高库存",
+      "最高库存法",
+      "最低库存",
+      "最高库存"
+    ],
+    "question": "Min/Max 补货怎么理解？",
+    "answer": "Min/Max 先设触发下限和补货上限，预计可用量低于下限时安排补货，目标是把可用量补到上限。不同系统对预计可用量、触发时点和订货倍数的口径可能不同。栖木的触发条件以内部规则 R-01 为准，在售商品现有量加在途量等于最低库存时也触发，不能把外部文档里的「低于」照搬。",
+    "source": {
+      "title": "Microsoft Learn · Dynamics 365",
+      "reference": "Coverage settings：Min/Max 补货方法",
+      "url": "https://learn.microsoft.com/en-us/dynamics365/supply-chain/master-planning/coverage-settings"
+    },
+    "related": [
+      "industry_safety_stock",
+      "industry_order_multiple"
+    ]
+  },
+  {
+    "id": "industry_safety_stock",
+    "title": "安全库存",
+    "aliases": [
+      "安全库存",
+      "安全存量",
+      "备货缓冲",
+      "安全储备库存",
+      "库存缓冲",
+      "safety stock",
+      "buffer stock"
+    ],
+    "question": "什么是安全库存？",
+    "answer": "安全库存是为需求或供应波动准备的缓冲，不等于预计交期内正常会卖掉的数量。比如运输偶尔延迟时，可以用这部分库存维持供应。定多少应结合缺货成本、波动和目标服务水平；不能把一个固定百分比直接套给所有家具品类。栖木当前使用已配置的库存上下限，不会由助手改安全库存。",
+    "source": {
+      "title": "Microsoft Learn · Dynamics 365",
+      "reference": "Safety stock fulfillment for items：安全库存与补货",
+      "url": "https://learn.microsoft.com/en-us/dynamics365/supply-chain/master-planning/safety-stock-replenishment"
+    },
+    "related": [
+      "industry_lead_time",
+      "industry_min_max"
+    ]
+  },
+  {
+    "id": "industry_lead_time",
+    "title": "采购交期与再订货点（ROP）",
+    "aliases": [
+      "再订货点",
+      "补货点",
+      "再订购点",
+      "订货点公式",
+      "采购交期",
+      "提前期需求",
+      "交期需求",
+      "ROP",
+      "reorder point",
+      "lead time"
+    ],
+    "question": "什么是再订货点（ROP），交期怎么影响它？",
+    "answer": "再订货点是决定何时发起补货的库存水平。一种常见的规划口径是：再订货点＝交期需求＋安全库存；需求相对稳定时，可用平均日需求×交期天数估算交期需求。交期口径宜包括下单、供应商备货、运输和到货处理，并核对工作日或自然日。本项目不以此公式替换栖木配置的最低库存或实际补货规则。",
+    "source": {
+      "title": "Oracle Fusion Cloud · Replenishment Planning",
+      "reference": "Policy Assignment Sets：Reorder point and order quantity",
+      "url": "https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/26b/faurp/policy-assignment-sets.html"
+    },
+    "related": [
+      "industry_safety_stock",
+      "industry_min_max"
+    ]
+  },
+  {
+    "id": "industry_moq_moa",
+    "title": "MOQ 与 MOA 的区别",
+    "aliases": [
+      "MOQ 和 MOA",
+      "MOQ MOA",
+      "最低起订量和起订额",
+      "金额门槛与件数门槛",
+      "最低订购金额",
+      "最低订购量",
+      "起订量和起订额",
+      "MOQ",
+      "MOA",
+      "最低起订量",
+      "起订额"
+    ],
+    "question": "MOQ 和 MOA 有什么区别？",
+    "answer": "MOQ（最小订购量）以件、箱等数量单位表达；MOA（最低订购金额）以货币表达，通常比的是供应商规定口径下的一张订单金额。达到件数不等于达到金额；还要核对计量单位、币种及费用是否计入。栖木 MVP 的凑单按供应商起订额和库存上限计算，不能把行业定义当某个供应商的真实门槛，也不能用审批替代起订额。",
+    "source": {
+      "title": "SAP Help Portal · SAP S/4HANA",
+      "reference": "Supplier Purchasing Organization：MinimumOrderAmount",
+      "url": "https://help.sap.com/docs/SAP_S4HANA_ON-PREMISE/44e06f22436c43e582db6ccd5250e29b/05db3c5876ac9144e10000000a4450e5.html"
+    },
+    "related": [
+      "industry_order_multiple",
+      "industry_min_max"
+    ]
+  },
+  {
+    "id": "industry_order_multiple",
+    "title": "整箱与订货倍数",
+    "aliases": [
+      "订货倍数",
+      "整箱采购",
+      "整箱订货",
+      "整箱取整",
+      "箱规",
+      "倍数取整",
+      "起订倍数",
+      "order multiple",
+      "pack size"
+    ],
+    "question": "为什么采购会要求整箱或订货倍数？",
+    "answer": "订货倍数限制下单数量只能取某个单位的整数倍，例如每箱 12 件。数量门槛与倍数是两个约束，要一起核对。按箱上调还可能超过库容或库存上限，不能只为了凑足金额就加量。栖木本期没有独立的整箱自动取整规则，实际方案仍按已确认的库存约束和凑单规则。",
+    "source": {
+      "title": "Microsoft Learn · Dynamics 365",
+      "reference": "Replenishment methods and quantity modification：倍数对补货数量的影响",
+      "url": "https://learn.microsoft.com/en-us/dynamics365/supply-chain/master-planning/planning-optimization/replenishment-methods-quantity-modification"
+    },
+    "related": [
+      "industry_moq_moa",
+      "industry_min_max"
+    ]
+  },
+  {
+    "id": "industry_in_transit",
+    "title": "在途与已收库存",
+    "aliases": [
+      "在途与现货",
+      "在途库存",
+      "在途去重",
+      "在途数量",
+      "在途和现有库存",
+      "运输中库存",
+      "goods in transit",
+      "on order",
+      "在途",
+      "防重复下单",
+      "已收库存",
+      "已收货库存",
+      "现货库存"
+    ],
+    "question": "在途数量和已收库存有什么区别？",
+    "answer": "在途是已安排供应但还没有完成目的地接收的量；已收货才可能按验收、系统过账规则进入库存。判断是否缺货时，还要看预计到货是否赶得上需求，同一笔供应不要在不同系统各算一次。栖木区分未入 WMS 的订单行和已匹配的 WMS 在途行，匹配后只按对应的 WMS 口径计入；这不等于实物已经收货。",
+    "source": {
+      "title": "Microsoft Learn · Dynamics 365",
+      "reference": "Goods-in-transit processing and receiving：在途订单与收货",
+      "url": "https://learn.microsoft.com/en-us/dynamics365/supply-chain/landed-cost/in-transit-processing"
+    },
+    "related": [
+      "industry_partial_receipt",
+      "industry_landed_cost"
+    ]
+  },
+  {
+    "id": "industry_partial_receipt",
+    "title": "采购单分批到货与部分收货",
+    "aliases": [
+      "部分收货",
+      "分批收货",
+      "分批到货",
+      "到货数量不足",
+      "收货数量",
+      "短收",
+      "实收量",
+      "partial receipt",
+      "product receipt"
+    ],
+    "question": "同一张采购单只到了一部分，怎么理解部分收货？",
+    "answer": "分批收货按本次实际验收的品项和数量记收货记录；没有到的部分仍需跟踪，不等于已经入库。账面差异要核对采购单、到货及验收记录，不能先录全量再补手续。栖木当前的「已入 WMS」表示采购单行完成系统匹配，不表示货物已签收，本站也不执行实物收货。",
+    "source": {
+      "title": "Microsoft Learn · Dynamics 365",
+      "reference": "Product receipt against purchase orders：按订单记录货物接收",
+      "url": "https://learn.microsoft.com/en-us/dynamics365/supply-chain/procurement/product-receipt-against-purchase-orders"
+    },
+    "related": [
+      "industry_three_way_match",
+      "industry_in_transit"
+    ]
+  },
+  {
+    "id": "industry_three_way_match",
+    "title": "采购三单匹配",
+    "aliases": [
+      "三单匹配",
+      "三方匹配",
+      "三单核对",
+      "三单一致",
+      "三单对账",
+      "采购单收货单发票",
+      "3-way match",
+      "three-way match"
+    ],
+    "question": "什么是采购三单匹配？",
+    "answer": "三单匹配核对采购订单、收货记录和供应商发票。通常检查发票单价与订单一致或在经批准的公差内，并核对开票数量是否与对应收货数量相符。分批到货时，不应只看采购单总数量就认定发票可以结算。公差、付款审批和例外授权以本企业制度为准，栖木本期不提供付款审批。",
+    "source": {
+      "title": "Microsoft Learn · Dynamics 365 Finance",
+      "reference": "Accounts payable invoice matching overview：Three-way matching",
+      "url": "https://learn.microsoft.com/en-us/dynamics365/finance/accounts-payable/accounts-payable-invoice-matching"
+    },
+    "related": [
+      "industry_partial_receipt",
+      "industry_landed_cost"
+    ]
+  },
+  {
+    "id": "industry_gs1_labels",
+    "title": "GS1 物流标签：GTIN 与 SSCC",
+    "aliases": [
+      "GTIN",
+      "SSCC",
+      "托盘条码",
+      "托盘码",
+      "物流单元",
+      "商品码和托盘码",
+      "GS1物流标签",
+      "物流标签",
+      "物流箱码",
+      "GS1"
+    ],
+    "question": "GTIN 和 SSCC 有什么区别？",
+    "answer": "GTIN 用来识别可交易的商品或商品包装层级；SSCC 用来唯一标识一个用于运输或仓储的物流单元，例如某一个托盘。一托盘可以装多个 SKU；相同商品编码并不意味着是同一托盘。两类编码不能互换，实际标签规范和扫描要求要以合作方约定为准，本项目未上线标签签发。",
+    "source": {
+      "title": "GS1 · 物流识别标准",
+      "reference": "Which GS1 Identification Keys are used in T&L processes?",
+      "url": "https://support.gs1.org/support/solutions/articles/43000734443-which-gs1-identification-keys-are-used-in-transport-logistics-processes-"
+    },
+    "related": [
+      "industry_partial_receipt",
+      "industry_cycle_count"
+    ]
+  },
+  {
+    "id": "industry_cycle_count",
+    "title": "周期盘点",
+    "aliases": [
+      "周期盘点",
+      "循环盘点",
+      "抽盘",
+      "盘点差异",
+      "账实差异",
+      "高频盘点",
+      "cycle counting",
+      "cycle count",
+      "一次性全盘",
+      "全面盘点"
+    ],
+    "question": "什么是周期盘点？",
+    "answer": "周期盘点是按计划分批清点货位或商品，而不是每次把整个仓库全盘一遍。发现账实差异时，应复盘在途、移库、收发和损坏等记录，再按仓库授权处理差异。可按风险或价值提高重点品类的频率；栖木的采购助手不执行库存账面调整。",
+    "source": {
+      "title": "Microsoft Learn · Dynamics 365",
+      "reference": "Cycle counting：仓库盘点工作与差异复核",
+      "url": "https://learn.microsoft.com/en-us/dynamics365/supply-chain/warehousing/cycle-counting"
+    },
+    "related": [
+      "industry_abc",
+      "industry_gs1_labels"
+    ]
+  },
+  {
+    "id": "industry_abc",
+    "title": "库存 ABC 分类",
+    "aliases": [
+      "库存ABC",
+      "ABC分类",
+      "ABC分析",
+      "年耗用价值",
+      "按价值分层",
+      "商品分级盘点",
+      "pareto",
+      "ABC analysis",
+      "ABC"
+    ],
+    "question": "库存 ABC 分类是怎么做的？",
+    "answer": "ABC 按选定的价值或业务重要性口径对库存分层；一种常用口径是年耗用量乘单位成本，再按贡献排序。A 类可以是数量不多但金额占比较大的商品，并可设更高的盘点频率。分组阈值由企业和品类决定，并不存在对所有仓都必须适用的百分比。",
+    "source": {
+      "title": "Oracle · NetSuite",
+      "reference": "Inventory Segmentation Calculation Process：Annual Consumption Value",
+      "url": "https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/article_0702090533.html"
+    },
+    "related": [
+      "industry_cycle_count",
+      "industry_safety_stock"
+    ]
+  },
+  {
+    "id": "industry_landed_cost",
+    "title": "到岸成本与采购单价",
+    "aliases": [
+      "到岸成本",
+      "落地成本",
+      "到仓成本",
+      "运费分摊",
+      "进口成本",
+      "到岸价和采购价",
+      "landed cost",
+      "到岸成本分摊",
+      "采购单价",
+      "采购买价"
+    ],
+    "question": "到岸成本和采购单价有什么区别？",
+    "answer": "采购单价是商品买价；到岸或到仓成本视口径还可含运费、保险、关税及其他可归集费用。比较两个供应商时应使用同一期间、币种和费用范围，混装费用可按事先确定的数量、重量或体积口径分摊。栖木当前采购单按进货单价计算，不能把未确认的运杂费自行加进审批判定金额。",
+    "source": {
+      "title": "Microsoft Learn · Dynamics 365",
+      "reference": "Landed cost module overview：附加运输、保险和关税成本",
+      "url": "https://learn.microsoft.com/en-us/dynamics365/supply-chain/landed-cost/landed-cost-overview"
+    },
+    "related": [
+      "industry_in_transit",
+      "industry_three_way_match"
+    ]
+  }
+]

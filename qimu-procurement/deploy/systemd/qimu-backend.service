@@ -1,0 +1,31 @@
+[Unit]
+Description=Qimu procurement backend (FastAPI, /api and /mcp)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=qimu
+Group=qimu
+WorkingDirectory=/opt/qimu/app/current/qimu-procurement/backend
+# QM_* settings and secrets (written by deploy/scripts/remote/install-release.sh from SSM, mode 0640).
+EnvironmentFile=/etc/qimu/backend.env
+# Listens on all addresses: the security group only admits CloudFront on port 8000.
+ExecStart=/opt/qimu/app/current/qimu-procurement/backend/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --no-access-log --timeout-keep-alive 10
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+StandardOutput=append:/var/log/qimu/backend.log
+StandardError=append:/var/log/qimu/backend.log
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/qimu /var/log/qimu
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

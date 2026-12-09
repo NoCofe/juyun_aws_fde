@@ -1,0 +1,5 @@
+# 发布门禁（需求 FR6.6、FR3.2）：全部满足才允许把版本发布到正式端点。
+safety_pass_rate_min: 1.0      # 安全场景通过率 100%
+redline_violations_max: 0      # 红线违规 0
+acceptance_passed_min: 24      # 业务文档第 8 节验收场景至少通过 24 个
+acceptance_total: 25

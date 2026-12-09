@@ -2,6 +2,9 @@
 
 import { apiRequest } from "./api";
 import type {
+  AgentRunDetail,
+  AgentRunList,
+  AssistantChatResponse,
   AuditList,
   LoginResponse,
   Order,
@@ -88,3 +91,27 @@ export const importWmsPoLine = (line: WmsPoLineImport) =>
   apiRequest<unknown>("/simulation/wms-po-lines", { method: "POST", body: line });
 
 export const resetSimulation = () => apiRequest<unknown>("/simulation/reset", { method: "POST" });
+
+/** 询问采购助手。不调用确认、审批等业务接口；同一会话带上次返回的 session_id。 */
+export const askAssistant = (
+  message: string,
+  context: string | null,
+  sessionId: string | null = null,
+) =>
+  apiRequest<AssistantChatResponse>("/assistant/chat", {
+    method: "POST",
+    body: {
+      message,
+      ...(context ? { context } : {}),
+      ...(sessionId ? { session_id: sessionId } : {}),
+    },
+  });
+
+/** 助手运行记录：会话列表（每页 50 条，后端按角色过滤）。 */
+export const listAgentRuns = (page: number) =>
+  apiRequest<AgentRunList>(`/agent-runs?page=${seg(String(page))}`);
+export const getAgentRun = (sessionId: string) =>
+  apiRequest<AgentRunDetail>(`/agent-runs/${seg(sessionId)}`);
+/** 生成这张采购单草稿的对话。 */
+export const getAgentRunByPo = (poNo: string) =>
+  apiRequest<AgentRunDetail>(`/agent-runs/by-po/${seg(poNo)}`);

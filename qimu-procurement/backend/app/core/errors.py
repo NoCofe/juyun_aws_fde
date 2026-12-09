@@ -84,6 +84,10 @@ async def require_json_body(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
     """所有写请求（含无请求体）必须声明 application/json，阻止跨站简单请求。"""
+    # MCP is stateless and rejects DELETE itself (no session to terminate).
+    # JSON is still required for its POST messages, and no other route is exempt.
+    if request.url.path == "/mcp" and request.method == "DELETE":
+        return await call_next(request)
     if request.method in WRITE_METHODS and not _is_json(request):
         return error_response(400, "BAD_REQUEST", "请求体必须是 application/json")
     return await call_next(request)

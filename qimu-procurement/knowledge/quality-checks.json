@@ -1,0 +1,14 @@
+[
+  {"question":"Min/Max 补货的触发逻辑是什么？","source_host":"learn.microsoft.com","answer_terms":["下限","上限"]},
+  {"question":"库存缓冲，也就是安全库存，通常防的是什么？","source_host":"learn.microsoft.com","answer_terms":["波动","缓冲"]},
+  {"question":"如果采购交期变长，怎么理解再订货点？","source_host":"docs.oracle.com","answer_terms":["交期需求","安全库存"]},
+  {"question":"最低起订量和起订额有什么区别？","source_host":"help.sap.com","answer_terms":["数量","金额"]},
+  {"question":"下单整箱要求和订货倍数是怎么回事？","source_host":"learn.microsoft.com","answer_terms":["整数倍","库存上限"]},
+  {"question":"在途库存和已收库存有什么不同？","source_host":"learn.microsoft.com","answer_terms":["接收","WMS"]},
+  {"question":"一张采购单分两次到货，什么叫部分收货？","source_host":"learn.microsoft.com","answer_terms":["实际验收","不等于"]},
+  {"question":"财务提到三单匹配，是要核对什么？","source_host":"learn.microsoft.com","answer_terms":["采购订单","收货记录","发票"]},
+  {"question":"商品的 GTIN 能代替托盘的 SSCC 吗，有什么区别？","source_host":"support.gs1.org","answer_terms":["商品","托盘","不能互换"]},
+  {"question":"周期盘点跟一次性全盘有什么区别？","source_host":"learn.microsoft.com","answer_terms":["分批","差异"]},
+  {"question":"仓库的库存 ABC 分类通常怎么分？","source_host":"docs.oracle.com","answer_terms":["价值","成本"]},
+  {"question":"到仓成本和采购单价怎么区分？","source_host":"learn.microsoft.com","answer_terms":["运费","币种"]}
+]

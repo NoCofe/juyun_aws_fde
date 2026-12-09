@@ -1,0 +1,31 @@
+[Unit]
+Description=Qimu procurement frontend (Next.js production server)
+After=network-online.target qimu-backend.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=qimu
+Group=qimu
+WorkingDirectory=/opt/qimu/app/current/qimu-procurement/frontend
+EnvironmentFile=/etc/qimu/frontend.env
+Environment=PATH=/opt/qimu/node/bin:/usr/bin:/bin
+# Listens on all addresses: the security group only admits CloudFront on port 3000.
+ExecStart=/opt/qimu/node/bin/node node_modules/next/dist/bin/next start --hostname 0.0.0.0 --port 3000
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+StandardOutput=append:/var/log/qimu/frontend.log
+StandardError=append:/var/log/qimu/frontend.log
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/log/qimu /opt/qimu/app
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

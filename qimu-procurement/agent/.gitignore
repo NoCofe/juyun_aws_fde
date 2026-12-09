@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.log
+# `agentcore package` / `agentcore deploy` 的打包产物
+agentcore/QimuProcurementAgent/
+agentcore/*.zip

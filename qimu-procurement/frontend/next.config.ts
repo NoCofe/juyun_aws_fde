@@ -13,6 +13,7 @@ const nextConfig: NextConfig = {
         source: "/api/:path*",
         destination: `${backendUrl}/api/:path*`,
       },
+      { source: "/mcp", destination: `${backendUrl}/mcp` },
     ];
   },
 };

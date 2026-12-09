@@ -1,0 +1,36 @@
+[project]
+name = "qimu-procurement-agent"
+version = "0.1.0"
+description = "栖木采购二期 AI 补货凑单助手：Strands Agent，运行在 Bedrock AgentCore Runtime"
+requires-python = ">=3.12,<3.13"
+# 版本固定：AgentCore CLI 打 CodeZip 包时用 `uv pip install -r pyproject.toml` 只读这里的依赖，
+# 不读 uv.lock，所以这里写确切版本，保证云端和本机一致。
+dependencies = [
+    "strands-agents==1.69.0",
+    "bedrock-agentcore==1.30.0",
+    "mcp==1.30.0",
+    "boto3==1.44.20",
+    "aws-opentelemetry-distro==0.24.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["agentcore"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
