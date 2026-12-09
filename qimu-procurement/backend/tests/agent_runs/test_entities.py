@@ -112,8 +112,9 @@ def test_real_in_transit_order_beyond_truncation_is_not_replaced(
     use_agent(monkeypatch, fake)
     login("B01")
     result = ask(client, "今天该补哪些货？")
-    assert (
-        result["reply"] == f"北岸布艺今天不用补：已有采购单 {po_no} 在途。暖居电器合计 20,712 元。"
+    # 原话不被替换；回答漏掉的其他本人供应商由总览补全另起一段补上（W8 Step 58，AC-15）。
+    assert result["reply"].startswith(
+        f"北岸布艺今天不用补：已有采购单 {po_no} 在途。暖居电器合计 20,712 元。\n\n"
     )
     assert client.get(f"{RUNS}/{result['session_id']}").json()["turns"][0]["status"] == "ok"
 

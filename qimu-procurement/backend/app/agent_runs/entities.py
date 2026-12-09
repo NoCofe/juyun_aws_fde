@@ -91,6 +91,13 @@ def _mentions(row: Supplier, text: str) -> bool:
     )
 
 
+def _facts_text(step: AgentStepResult) -> str:
+    """成功的工具事实（``ok`` 为真）写成文本；没有事实或工具拒绝时为空串。"""
+    if not step.facts or not step.facts.get("ok"):
+        return ""
+    return json.dumps(jsonable_encoder(step.facts), ensure_ascii=False)
+
+
 def _visible_orders(db: Session, user: AppUserView) -> list[str]:
     """my_orders / pending_approvals 返回的范围：采购员本人的单；经理的待审批单。"""
     if user.role == "buyer":
@@ -150,7 +157,11 @@ def extract(
     单号取自工具的完整结果（Step 41），不依赖截断到 500 字的摘要。
     """
     tools = [step for step in steps if step.type == "tool" and step.error is None]
-    text = "\n".join(f"{step.input_summary}\n{step.output_summary}" for step in tools)
+    # 供应商也从后端重查的工具事实里取（W8 Step 58，MT-04）：摘要截断到 500 字，总览摘要里往往
+    # 只剩第一家，只按摘要会把它当成上一轮唯一所指的供应商。
+    text = "\n".join(
+        f"{step.input_summary}\n{step.output_summary}\n{_facts_text(step)}" for step in tools
+    )
     rows = db.scalars(
         select(Supplier)
         .options(load_only(Supplier.supplier_id, Supplier.supplier_name, Supplier.buyer_id))

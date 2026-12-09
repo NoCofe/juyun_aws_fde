@@ -36,7 +36,7 @@ NO_APPROVAL = "判定金额 8,060.00 元，不需要经理审批，请本人确�
 
 SUGGESTED_ONLY = (
     "今天建议补货的供应商：\n- 暖居电器（S02）合计 20,712 元\n- 山川家具（S03）合计 50,420 元\n"
-    "- 明光灯饰（S04）合计 6,430 元，未达到起订额\n- 云栖厨具（S06）合计 4,378 元"
+    "- 明光灯饰（S04）合计 6,430 元，未达到起订额，还差 3,570 元\n- 云栖厨具（S06）合计 4,378 元"
 )
 TRUNCATED = '{"check_date": "2026-12-07", "suppliers": [{"supplier_i…'
 
@@ -108,7 +108,7 @@ def test_overview_answer_missing_idle_supplier_gets_one_line(
     assert "8,060" not in result["reply"] and "8060" not in result["reply"]
     overview = [s for s in _steps(client, result["session_id"]) if s["name"] == "overview_guard"]
     assert overview[0]["type"] == "guard"
-    assert overview[0]["output_summary"] == "补充今天不补的供应商 1 家：S01"
+    assert overview[0]["output_summary"] == "补充回答漏掉的供应商 1 家：S01"
     assert ("guard", "overview_guard") in [(s["type"], s["name"]) for s in result["steps"]]
 
 

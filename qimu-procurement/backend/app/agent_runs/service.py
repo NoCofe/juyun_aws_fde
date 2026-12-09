@@ -143,6 +143,19 @@ def last_entities(db: Session, session: AgentSession | None) -> TurnEntities:
     return entities
 
 
+def last_exchange(db: Session, session: AgentSession | None) -> tuple[str, str] | None:
+    """上一轮（不含出错的轮次）用户的原话和最终回答，供「生成草稿」这类指代确定所指供应商。"""
+    if session is None:
+        return None
+    turn = db.scalars(
+        select(AgentTurn)
+        .where(AgentTurn.session_id == session.session_id, AgentTurn.status != "error")
+        .order_by(AgentTurn.turn_no.desc())
+        .limit(1)
+    ).first()
+    return (turn.user_message, turn.reply) if turn is not None else None
+
+
 def session_order_numbers(db: Session, session: AgentSession | None) -> set[str]:
     """本会话此前各轮工具结果里出现过的单号（含各轮生成的草稿），供回答核对使用。"""
     if session is None:

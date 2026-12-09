@@ -134,6 +134,8 @@ def overview_facts(data: dict[str, Any]) -> dict[str, Any]:
                 meets_moa=plan["meets_moa"],
                 gap_cny=str(plan["gap_cny"]),
                 needs_approval=plan["needs_approval"],
+                # 今天适用的起订额，供总览补全写「未达到起订额 X 元」（W8 Step 58，AC-15）。
+                moa_cny=str(plan["moa"]["moa_cny"]) if plan.get("moa") else None,
             )
         suppliers.append(item)
     return {

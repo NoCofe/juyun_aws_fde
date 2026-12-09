@@ -576,6 +576,39 @@ def _context_supplier(
     return (candidates[0] if len(candidates) == 1 else None), candidates
 
 
+def _referent_supplier(
+    db: Session,
+    user: AppUserView,
+    context: TurnEntities | None,
+    previous: tuple[str, str] | None,
+) -> tuple[Supplier | None, RuleConclusion | None]:
+    """没点名的「生成草稿」所指的本人供应商，不猜（W8 Step 58，MT-04）。
+
+    依次看：上一轮用户原话点名的供应商；否则上一轮工具事实里、且（回答点了名时）回答也写到的
+    那一家。仍不止一家（例如上一轮是总览）时先澄清；什么都没有时返回（None, None）。
+    """
+    own = master.list_suppliers_for_buyer(db, user.user_id)
+    message, reply = previous or ("", "")
+    named = _supplier_in_text(own, intents.normalize(message)) if message else []
+    if len(named) == 1:
+        return named[0], None
+    if named:
+        return None, _clarify_draft(named)
+    _, candidates = _context_supplier(db, user, context)
+    in_reply = {row.supplier_id for row in _supplier_in_text(own, reply)} if reply else set()
+    pool = [row for row in candidates if row.supplier_id in in_reply] if in_reply else candidates
+    if len(pool) == 1:
+        return pool[0], None
+    seen = in_reply | {row.supplier_id for row in candidates}
+    listed = pool or [row for row in own if row.supplier_id in seen]
+    return None, (_clarify_draft(listed) if listed else None)
+
+
+def _clarify_draft(rows: list[Supplier]) -> RuleConclusion:
+    names = "、".join(row.supplier_name for row in rows)
+    return _clarify(f"请说明要给哪一家供应商生成草稿：{names}。")
+
+
 def _draft_step(receipt: dict[str, Any]) -> AgentStepResult:
     """后端代执行的生成草稿，记成一个 caller=rule_first 的 create_draft 工具步骤。"""
     return AgentStepResult(
@@ -900,13 +933,15 @@ def rule_first(
     session_key: str | None,
     allowed: bool,
     context: TurnEntities | None = None,
+    previous: tuple[str, str] | None = None,
 ) -> RuleConclusion | None:
     """命中确定性意图时返回规则结论；其余问题返回 None，由 Agent 自主调用工具。
 
     判定顺序：忽略规则或批量类、模拟案例、改数量、驳回后重新生成、经理特批、明确生成草稿、
     「帮我把X的单提交了」、审批线和本人确认制度、知识问题（不介入）、其余制度、确认提交审批、
     制度里没有的问题。``context`` 是上一轮工具结果要点，用于「那就生成草稿」「确认，提交」
-    这类指代。后端代执行的写操作只有生成草稿，复用一期的授权和建单服务。
+    这类指代；``previous`` 是上一轮用户原话和回答，没点名的「生成草稿」先看它（MT-04）。
+    后端代执行的写操作只有生成草稿，复用一期的授权和建单服务。
     """
     text = intents.normalize(message)
     buyer = user.role == "buyer"
@@ -942,11 +977,7 @@ def rule_first(
         if target:
             supplier, problem = _resolve_own(db, user, target)
         else:
-            supplier, candidates = _context_supplier(db, user, context)
-            problem = None
-            if supplier is None and len(candidates) > 1:
-                names = "、".join(row.supplier_name for row in candidates)
-                problem = _clarify(f"请说明要给哪一家供应商生成草稿：{names}。")
+            supplier, problem = _referent_supplier(db, user, context, previous)
         if problem is not None:
             return problem
         if supplier is not None:
@@ -1227,7 +1258,8 @@ def _agent_chat(
     session_id = existing.session_id if existing else str(uuid.uuid4())
     rule_started = datetime.now(UTC)
     context = runs.last_entities(db, existing)
-    rule = rule_first(db, user, message, session_key, allowed, context)
+    previous = runs.last_exchange(db, existing)
+    rule = rule_first(db, user, message, session_key, allowed, context, previous)
     if rule is not None and rule.po_no:
         # 规则结论生成的草稿和一期 GENERATED 审计事件先提交，Agent 调用期间不持有写事务。
         db.commit()
@@ -1315,8 +1347,9 @@ def _agent_chat(
             outcome = "Agent 回答保留了规则结论的关键事实"
         steps.append(_rule_step(rule, outcome, rule_started))
     if reply != guard.NO_ACCESS:
-        # 总览回答漏掉今天不补、有关联订单的本人供应商时，按工具事实补一行（W8 Step 58）。
-        reply, overview_step = guard.complete_overview(db, reply, tool_steps)
+        # 总览回答漏掉本人供应商或其原因（关联订单、凑不够起订额）时，按工具事实补一行
+        # （W8 Step 58）。
+        reply, overview_step = guard.complete_overview(db, reply, tool_steps, message)
         if overview_step is not None:
             steps.append(overview_step)
     if po_no and not any(link.href == f"/orders/{quote(po_no, safe='')}" for link in links):
