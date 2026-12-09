@@ -1,0 +1,473 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  栖木采购助手二期监控（Observability Setup）：CloudWatch 仪表盘、告警（不发通知，Q1=B）、
+  SLO 对应的阈值（Q2=A）、每 15 分钟的页面巡检（不问助手，Q3=B）、Logs Insights 保存查询。
+  由 qimu-procurement/deploy/scripts/06-monitoring.sh 部署，99-cleanup.sh 删除。
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: qimu
+  NamePrefix:
+    Type: String
+    Default: qimu-p2
+    Description: Name prefix. The account already has a colleague's qimu-procurement dashboard and qimu-* alarms.
+  DistributionId:
+    Type: String
+  DistributionDomainName:
+    Type: String
+  InstanceId:
+    Type: String
+  AppLogGroupName:
+    Type: String
+    Default: /qimu/web
+  AgentRuntimeArn:
+    Type: String
+  AgentRuntimeId:
+    Type: String
+  AgentEndpoint:
+    Type: String
+    Default: STAGING
+    AllowedValues: [STAGING, PROD]
+  ModelId:
+    Type: String
+    Default: us.amazon.nova-2-lite-v1:0
+  CanaryRuntimeVersion:
+    Type: String
+    Default: syn-nodejs-puppeteer-19.1
+  CanaryUser:
+    Type: String
+    Default: B01
+
+Resources:
+  # ---------- 巡检（Synthetics） ----------
+  CanaryBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      LifecycleConfiguration:
+        Rules:
+          - { Id: expire-canary-artifacts, Status: Enabled, ExpirationInDays: 30 }
+      Tags:
+        - { Key: project, Value: qimu-procurement }
+
+  CanaryRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${NamePrefix}-site-canary"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: canary
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:PutObject, s3:GetObject]
+                Resource: !Sub "${CanaryBucket.Arn}/*"
+              - Effect: Allow
+                Action: [s3:GetBucketLocation]
+                Resource: !GetAtt CanaryBucket.Arn
+              - Effect: Allow
+                Action: [s3:ListAllMyBuckets]
+                Resource: "*"
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/cwsyn-*"
+              - Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition:
+                  StringEquals: { "cloudwatch:namespace": CloudWatchSynthetics }
+              # 只读演示密码，用于巡检登录；不写入日志和截图。
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${ProjectName}/demo-password"
+              - Effect: Allow
+                Action: kms:Decrypt
+                Resource: "*"
+                Condition:
+                  StringEquals: { "kms:ViaService": !Sub "ssm.${AWS::Region}.amazonaws.com" }
+      Tags:
+        - { Key: project, Value: qimu-procurement }
+
+  SiteCanary:
+    Type: AWS::Synthetics::Canary
+    Properties:
+      Name: !Sub "${NamePrefix}-site"
+      RuntimeVersion: !Ref CanaryRuntimeVersion
+      ExecutionRoleArn: !GetAtt CanaryRole.Arn
+      ArtifactS3Location: !Sub "s3://${CanaryBucket}/site"
+      Schedule: { Expression: rate(15 minutes) }
+      StartCanaryAfterCreation: true
+      SuccessRetentionPeriod: 7
+      FailureRetentionPeriod: 30
+      RunConfig:
+        TimeoutInSeconds: 60
+        EnvironmentVariables:
+          QM_BASE_URL: !Sub "https://${DistributionDomainName}"
+          QM_USER: !Ref CanaryUser
+          QM_PASSWORD_PARAM: !Sub "/${ProjectName}/demo-password"
+      Code:
+        Handler: index.handler
+        Script: |
+          // 巡检：登录页 200 → 登录接口 200 → 今日补货返回 5 家供应商 → 退出登录。不调用助手。
+          const synthetics = require('Synthetics');
+          const log = require('SyntheticsLogger');
+          const { SSMClient, GetParameterCommand } = require('@aws-sdk/client-ssm');
+
+          const base = process.env.QM_BASE_URL;
+
+          function supplierIds(value, ids) {
+            if (Array.isArray(value)) { value.forEach((v) => supplierIds(v, ids)); return ids; }
+            if (value && typeof value === 'object') {
+              if (typeof value.supplier_id === 'string') ids.add(value.supplier_id);
+              Object.values(value).forEach((v) => supplierIds(v, ids));
+            }
+            return ids;
+          }
+
+          exports.handler = async () => {
+            await synthetics.executeStep('login_page', async () => {
+              const r = await fetch(base + '/login');
+              if (r.status !== 200) throw new Error('/login HTTP ' + r.status);
+            });
+            const ssm = new SSMClient({});
+            const param = await ssm.send(new GetParameterCommand({
+              Name: process.env.QM_PASSWORD_PARAM, WithDecryption: true }));
+            let cookie = '';
+            await synthetics.executeStep('login_api', async () => {
+              const r = await fetch(base + '/api/v1/auth/login', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ user_id: process.env.QM_USER, password: param.Parameter.Value }),
+              });
+              if (r.status !== 200) throw new Error('login HTTP ' + r.status);
+              const cookies = typeof r.headers.getSetCookie === 'function'
+                ? r.headers.getSetCookie() : [r.headers.get('set-cookie') || ''];
+              cookie = cookies.map((c) => c.split(';')[0]).filter(Boolean).join('; ');
+            });
+            await synthetics.executeStep('replenishment_overview', async () => {
+              const r = await fetch(base + '/api/v1/replenishment/overview', { headers: { cookie } });
+              if (r.status !== 200) throw new Error('overview HTTP ' + r.status);
+              const n = supplierIds(await r.json(), new Set()).size;
+              log.info('suppliers=' + n);
+              if (n !== 5) throw new Error('expected 5 suppliers, got ' + n);
+            });
+            await fetch(base + '/api/v1/auth/logout', { method: 'POST', headers: { cookie } });
+            return 'ok';
+          };
+      Tags:
+        - { Key: project, Value: qimu-procurement }
+
+  # ---------- 后端日志指标（/qimu/web；后端以 --no-access-log 运行，没有访问日志，按应用事件计数） ----------
+  BackendExceptionFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref AppLogGroupName
+      FilterName: !Sub "${NamePrefix}-backend-exceptions"
+      FilterPattern: '?"Exception in ASGI application" ?Traceback'
+      MetricTransformations:
+        - MetricNamespace: Qimu/Web
+          MetricName: BackendExceptions
+          MetricValue: "1"
+          DefaultValue: 0
+  AgentInvokeFailureFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref AppLogGroupName
+      FilterName: !Sub "${NamePrefix}-agent-invoke-failed"
+      FilterPattern: '"agent_invoke_failed"'
+      MetricTransformations:
+        - MetricNamespace: Qimu/Web
+          MetricName: AgentInvokeFailures
+          MetricValue: "1"
+          DefaultValue: 0
+
+  # ---------- 告警（Q1=B：不设通知动作，只看状态） ----------
+  # SLO（Q2=A，30 天滚动）：网站可用性 99%；对话 P95 ≤ 30 秒；助手回答失败 ≤ 5%。阈值都设在目标之前。
+  SiteCanaryAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${NamePrefix}-sev2-site-canary-failed"
+      AlarmDescription: "SEV2 网站可用性：巡检连续 2 次失败（登录或今日补货不可用）。SLO 可用性 99%。处理：rollback-runbook.md 第 3 步。"
+      Namespace: CloudWatchSynthetics
+      MetricName: SuccessPercent
+      Dimensions: [{ Name: CanaryName, Value: !Ref SiteCanary }]
+      Statistic: Average
+      Period: 900
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: 100
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+  CloudFront5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${NamePrefix}-sev2-cloudfront-5xx"
+      AlarmDescription: "SEV2 网站可用性：CloudFront 5xx 比例 15 分钟内持续超过 1%（可用性 SLO 99% 的错误预算）。"
+      Namespace: AWS/CloudFront
+      MetricName: 5xxErrorRate
+      Dimensions:
+        - { Name: DistributionId, Value: !Ref DistributionId }
+        - { Name: Region, Value: Global }
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 3
+      Threshold: 1
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+  InstanceStatusAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${NamePrefix}-sev1-ec2-status-check"
+      AlarmDescription: "SEV1 EC2 状态检查失败 10 分钟（网站整体不可用）。处理：控制台重启实例，或 rollback-runbook.md 第 3 步。"
+      Namespace: AWS/EC2
+      MetricName: StatusCheckFailed
+      Dimensions: [{ Name: InstanceId, Value: !Ref InstanceId }]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: breaching
+  AgentLatencyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${NamePrefix}-sev3-agent-latency-p95"
+      AlarmDescription: "SEV3 对话延迟：Agent 调用 P95 一小时内超过 25 秒（SLO 30 秒）。查看 GenAI Observability 中最慢的会话。"
+      Namespace: AWS/Bedrock-AgentCore
+      MetricName: Latency
+      Dimensions:
+        - { Name: Resource, Value: !Ref AgentRuntimeArn }
+        - { Name: Operation, Value: InvokeAgentRuntime }
+        - { Name: Name, Value: !Sub "${AgentRuntimeId}::${AgentEndpoint}" }
+      ExtendedStatistic: p95
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 25000
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+  AgentErrorRateAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${NamePrefix}-sev3-agent-error-rate"
+      AlarmDescription: "SEV3 助手回答失败：一小时内 Agent 调用错误加后端记录的调用失败（agent_invoke_failed）超过调用次数的 4%（SLO 5%），至少 5 次请求才判断。应急：ASSISTANT_MODE=rules 重新发布。"
+      EvaluationPeriods: 1
+      Threshold: 4
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      Metrics:
+        - Id: inv
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/Bedrock-AgentCore
+              MetricName: Invocations
+              Dimensions:
+                - { Name: Resource, Value: !Ref AgentRuntimeArn }
+                - { Name: Operation, Value: InvokeAgentRuntime }
+                - { Name: Name, Value: !Sub "${AgentRuntimeId}::${AgentEndpoint}" }
+            Period: 3600
+            Stat: Sum
+        - Id: sys
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/Bedrock-AgentCore
+              MetricName: SystemErrors
+              Dimensions:
+                - { Name: Resource, Value: !Ref AgentRuntimeArn }
+                - { Name: Operation, Value: InvokeAgentRuntime }
+                - { Name: Name, Value: !Sub "${AgentRuntimeId}::${AgentEndpoint}" }
+            Period: 3600
+            Stat: Sum
+        - Id: usr
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/Bedrock-AgentCore
+              MetricName: UserErrors
+              Dimensions:
+                - { Name: Resource, Value: !Ref AgentRuntimeArn }
+                - { Name: Operation, Value: InvokeAgentRuntime }
+                - { Name: Name, Value: !Sub "${AgentRuntimeId}::${AgentEndpoint}" }
+            Period: 3600
+            Stat: Sum
+        - Id: web
+          ReturnData: false
+          MetricStat:
+            Metric: { Namespace: Qimu/Web, MetricName: AgentInvokeFailures }
+            Period: 3600
+            Stat: Sum
+        - Id: rate
+          Label: 助手失败率（%）
+          ReturnData: true
+          Expression: "IF(FILL(inv,0) >= 5, 100 * (FILL(sys,0) + FILL(usr,0) + FILL(web,0)) / FILL(inv,0), 0)"
+  BackendErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${NamePrefix}-sev3-backend-exceptions"
+      AlarmDescription: "SEV3 后端未处理异常（接口返回 500）：15 分钟内超过 5 次。查看日志组 /qimu/web 的 backend 日志流。"
+      Namespace: Qimu/Web
+      MetricName: BackendExceptions
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  # ---------- 异常检测（只做展示带，不告警；见 anomaly-config.md） ----------
+  AgentLatencyAnomaly:
+    Type: AWS::CloudWatch::AnomalyDetector
+    Properties:
+      SingleMetricAnomalyDetector:
+        Namespace: AWS/Bedrock-AgentCore
+        MetricName: Latency
+        Stat: Average
+        Dimensions:
+          - { Name: Resource, Value: !Ref AgentRuntimeArn }
+          - { Name: Operation, Value: InvokeAgentRuntime }
+          - { Name: Name, Value: !Sub "${AgentRuntimeId}::${AgentEndpoint}" }
+
+  # ---------- Logs Insights 保存查询 ----------
+  QuerySessionTrajectory:
+    Type: AWS::Logs::QueryDefinition
+    Properties:
+      Name: qimu-p2/01-单个会话完整轨迹
+      LogGroupNames: [aws/spans]
+      QueryString: |
+        fields @timestamp, name, kind, durationNano / 1000000 as ms, `attributes.gen_ai.tool.name` as tool,
+          `attributes.gen_ai.usage.input_tokens` as in_tok, `attributes.gen_ai.usage.output_tokens` as out_tok, traceId
+        | filter `attributes.session.id` = "替换为会话编号"
+        | sort startTimeUnixNano asc
+        | limit 200
+  QueryToolCalls:
+    Type: AWS::Logs::QueryDefinition
+    Properties:
+      Name: qimu-p2/02-工具调用次数和耗时
+      LogGroupNames: [aws/spans]
+      QueryString: |
+        filter name like /^execute_tool /
+        | fields `attributes.gen_ai.tool.name` as tool, `attributes.gen_ai.tool.status` as status, durationNano / 1000000 as ms
+        | stats count(*) as calls, avg(ms) as avg_ms, pct(ms, 95) as p95_ms by tool, status
+        | sort calls desc
+  QuerySessionTokens:
+    Type: AWS::Logs::QueryDefinition
+    Properties:
+      Name: qimu-p2/03-每个会话的模型调用和令牌
+      LogGroupNames: [aws/spans]
+      QueryString: |
+        filter name like /^chat /
+        | stats count(*) as model_calls, sum(`attributes.gen_ai.usage.input_tokens`) as in_tok,
+            sum(`attributes.gen_ai.usage.output_tokens`) as out_tok, sum(durationNano) / 1000000 as model_ms
+          by `attributes.session.id` as session
+        | sort model_calls desc
+        | limit 50
+  QueryLongTasks:
+    Type: AWS::Logs::QueryDefinition
+    Properties:
+      Name: qimu-p2/04-最慢的 Agent 调用（长程任务）
+      LogGroupNames: [aws/spans]
+      QueryString: |
+        filter name = "invoke_agent Strands Agents"
+        | fields @timestamp, `attributes.session.id` as session, durationNano / 1000000000 as seconds, traceId
+        | sort seconds desc
+        | limit 20
+  QueryBackendErrors:
+    Type: AWS::Logs::QueryDefinition
+    Properties:
+      Name: qimu-p2/05-后端异常和 Agent 调用失败
+      LogGroupNames: [!Ref AppLogGroupName]
+      QueryString: |
+        filter @logStream like /backend/ and @message like /Traceback|Exception|ERROR|agent_invoke_failed/
+        | fields @timestamp, @message
+        | sort @timestamp desc
+        | limit 100
+  QueryRuntimeErrors:
+    Type: AWS::Logs::QueryDefinition
+    Properties:
+      Name: qimu-p2/06-Agent Runtime 错误日志
+      LogGroupNames:
+        - !Sub "/aws/bedrock-agentcore/runtimes/${AgentRuntimeId}-${AgentEndpoint}"
+      QueryString: |
+        filter @message like /(?i)error|exception|timeout/
+        | fields @timestamp, @logStream, @message
+        | sort @timestamp desc
+        | limit 100
+
+  # ---------- 仪表盘 ----------
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub "${NamePrefix}-procurement"
+      DashboardBody: !Sub
+        - |
+          {
+            "start": "-PT12H",
+            "widgets": [
+              {"type": "text", "x": 0, "y": 0, "width": 24, "height": 3, "properties": {"markdown":
+                "## 栖木采购助手 · 线上观测（Agent 端点 ${AgentEndpoint}）\nSLO（30 天滚动）：网站可用性 **99%** · 对话 P95 **≤ 30 秒** · 助手回答失败 **≤ 5%**。告警只显示状态、不发通知。单个会话轨迹：CloudWatch → GenAI Observability → Bedrock AgentCore，或 Logs Insights 保存查询 `qimu-p2/01`。Web 运行记录页：https://${DistributionDomainName}/agent-runs"}},
+              {"type": "alarm", "x": 0, "y": 3, "width": 24, "height": 3, "properties": {"title": "告警状态", "alarms": [
+                "${SiteCanaryAlarm.Arn}", "${CloudFront5xxAlarm.Arn}", "${InstanceStatusAlarm.Arn}",
+                "${AgentLatencyAlarm.Arn}", "${AgentErrorRateAlarm.Arn}", "${BackendErrorAlarm.Arn}"]}},
+              {"type": "metric", "x": 0, "y": 6, "width": 8, "height": 6, "properties": {"title": "网站巡检成功率（%）", "region": "${AWS::Region}", "stat": "Average", "period": 900,
+                "metrics": [["CloudWatchSynthetics", "SuccessPercent", "CanaryName", "${SiteCanary}"]],
+                "yAxis": {"left": {"min": 0, "max": 100}}, "annotations": {"horizontal": [{"value": 99, "label": "SLO 99%"}]}}},
+              {"type": "metric", "x": 8, "y": 6, "width": 8, "height": 6, "properties": {"title": "CloudFront 请求数和 5xx 比例", "region": "${AWS::Region}", "period": 300,
+                "metrics": [
+                  ["AWS/CloudFront", "Requests", "DistributionId", "${DistributionId}", "Region", "Global", {"stat": "Sum"}],
+                  ["AWS/CloudFront", "5xxErrorRate", "DistributionId", "${DistributionId}", "Region", "Global", {"stat": "Average", "yAxis": "right"}]]}},
+              {"type": "metric", "x": 16, "y": 6, "width": 8, "height": 6, "properties": {"title": "EC2 CPU 和状态检查", "region": "${AWS::Region}", "period": 300,
+                "metrics": [
+                  ["AWS/EC2", "CPUUtilization", "InstanceId", "${InstanceId}", {"stat": "Average"}],
+                  ["AWS/EC2", "StatusCheckFailed", "InstanceId", "${InstanceId}", {"stat": "Maximum", "yAxis": "right"}]]}},
+              {"type": "metric", "x": 0, "y": 12, "width": 8, "height": 6, "properties": {"title": "Agent 调用次数、会话数、错误", "region": "${AWS::Region}", "stat": "Sum", "period": 300,
+                "metrics": [
+                  ["AWS/Bedrock-AgentCore", "Invocations", "Resource", "${AgentRuntimeArn}", "Operation", "InvokeAgentRuntime", "Name", "${EndpointName}"],
+                  ["AWS/Bedrock-AgentCore", "Sessions", "Resource", "${AgentRuntimeArn}", "Operation", "InvokeAgentRuntime", "Name", "${EndpointName}"],
+                  ["AWS/Bedrock-AgentCore", "SystemErrors", "Resource", "${AgentRuntimeArn}", "Operation", "InvokeAgentRuntime", "Name", "${EndpointName}"],
+                  ["AWS/Bedrock-AgentCore", "UserErrors", "Resource", "${AgentRuntimeArn}", "Operation", "InvokeAgentRuntime", "Name", "${EndpointName}"],
+                  ["Qimu/Web", "AgentInvokeFailures"]]}},
+              {"type": "metric", "x": 8, "y": 12, "width": 8, "height": 6, "properties": {"title": "Agent 调用延迟（毫秒）", "region": "${AWS::Region}", "period": 300,
+                "metrics": [
+                  ["AWS/Bedrock-AgentCore", "Latency", "Resource", "${AgentRuntimeArn}", "Operation", "InvokeAgentRuntime", "Name", "${EndpointName}", {"stat": "p50", "label": "P50"}],
+                  ["AWS/Bedrock-AgentCore", "Latency", "Resource", "${AgentRuntimeArn}", "Operation", "InvokeAgentRuntime", "Name", "${EndpointName}", {"stat": "p95", "label": "P95"}]],
+                "annotations": {"horizontal": [{"value": 30000, "label": "SLO 30 秒"}, {"value": 25000, "label": "告警 25 秒"}]}}},
+              {"type": "metric", "x": 16, "y": 12, "width": 8, "height": 6, "properties": {"title": "Nova 令牌（账号内全部调用，含评估）", "region": "${AWS::Region}", "stat": "Sum", "period": 3600,
+                "metrics": [
+                  ["AWS/Bedrock", "InputTokenCount", "ModelId", "${ModelId}"],
+                  ["AWS/Bedrock", "OutputTokenCount", "ModelId", "${ModelId}"]]}},
+              {"type": "log", "x": 0, "y": 18, "width": 12, "height": 7, "properties": {"title": "工具调用次数和耗时（aws/spans）", "region": "${AWS::Region}", "view": "table",
+                "query": "SOURCE 'aws/spans' | filter name like /^execute_tool / | fields `attributes.gen_ai.tool.name` as tool, durationNano / 1000000 as ms | stats count(*) as calls, avg(ms) as avg_ms, pct(ms, 95) as p95_ms by tool | sort calls desc"}},
+              {"type": "log", "x": 12, "y": 18, "width": 12, "height": 7, "properties": {"title": "最近的 Agent 会话（aws/spans）", "region": "${AWS::Region}", "view": "table",
+                "query": "SOURCE 'aws/spans' | filter name = 'invoke_agent Strands Agents' | fields @timestamp, `attributes.session.id` as session, durationNano / 1000000000 as seconds, `attributes.gen_ai.usage.total_tokens` as tokens | sort @timestamp desc | limit 20"}},
+              {"type": "log", "x": 0, "y": 25, "width": 24, "height": 6, "properties": {"title": "后端异常和 Agent 调用失败（/qimu/web）", "region": "${AWS::Region}", "view": "table",
+                "query": "SOURCE '${AppLogGroupName}' | filter @logStream like /backend/ and @message like /Traceback|Exception|ERROR|agent_invoke_failed/ | fields @timestamp, @message | sort @timestamp desc | limit 50"}}
+            ]
+          }
+        - EndpointName: !Sub "${AgentRuntimeId}::${AgentEndpoint}"
+
+Outputs:
+  DashboardName:
+    Value: !Ref Dashboard
+  CanaryName:
+    Value: !Ref SiteCanary
+  CanaryBucketName:
+    Value: !Ref CanaryBucket

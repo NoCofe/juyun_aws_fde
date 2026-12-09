@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # 按依赖逆序删除本项目创建的全部 AWS 资源（FR8.3）。每一步都要输入 yes。
+#   0. 监控堆栈 qimu-monitoring（仪表盘、告警、巡检及其结果桶）
 #   1. AgentCore 项目堆栈 AgentCore-QimuProcurementAgent-default（Runtime、两个端点）
 #   2. Agent 执行角色堆栈 qimu-agent-role
 #   3. 清空发布桶，删除 Web 堆栈 qimu-web（CloudFront、EC2、EIP、VPC、日志组、桶）
@@ -25,6 +26,15 @@ delete_stack() {
   log "已删除 $stack"
 }
 
+MONITORING_STACK="${MONITORING_STACK:-qimu-monitoring}"
+if [ "$(stack_status "$MONITORING_STACK")" != NONE ]; then
+  canary_bucket=$(stack_output "$MONITORING_STACK" CanaryBucketName)
+  if [ -n "$canary_bucket" ] && [ "$canary_bucket" != None ]; then
+    confirm "清空巡检结果桶 s3://${canary_bucket}？"
+    aws s3 rm "s3://$canary_bucket" --recursive --only-show-errors
+  fi
+fi
+delete_stack "$MONITORING_STACK"
 delete_stack "$AGENT_CDK_STACK"
 delete_stack "$AGENT_ROLE_STACK"
 
