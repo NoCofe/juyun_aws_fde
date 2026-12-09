@@ -118,9 +118,8 @@ function TurnCard({ turn, role }: { turn: AgentRunTurn; role: Role }) {
   );
 }
 
-function Trace({ detail, role }: { detail: AgentRunDetail; role: Role }) {
-  const { session } = detail;
-  const turns = [...detail.turns].sort((a, b) => a.turn_no - b.turn_no);
+function Trace({ session, role }: { session: AgentRunDetail; role: Role }) {
+  const turns = [...session.turns].sort((a, b) => a.turn_no - b.turn_no);
   return (
     <>
       <PageHeading
@@ -149,7 +148,7 @@ function Trace({ detail, role }: { detail: AgentRunDetail; role: Role }) {
           {formatTokens(session.total_input_tokens, session.total_output_tokens)}
         </dd>
         <dt>状态</dt>
-        <dd>{labelOf(RUN_STATUS_LABELS, session.status)}</dd>
+        <dd>{labelOf(RUN_STATUS_LABELS, session.last_status ?? "-")}</dd>
       </dl>
       <ol className="qm-run-turns" aria-label="各轮对话">
         {turns.map((turn) => (
@@ -187,7 +186,7 @@ function TraceLoader({ loader, role, notFound }: TraceLoaderProps) {
   else if (error && isNotFound(error)) content = <EmptyState message={notFound} />;
   else if (error)
     content = <ErrorState message={errorText(error, "会话轨迹没有加载出来")} onRetry={reload} />;
-  else if (data) content = <Trace detail={data} role={role} />;
+  else if (data) content = <Trace session={data} role={role} />;
   return (
     <>
       {back}

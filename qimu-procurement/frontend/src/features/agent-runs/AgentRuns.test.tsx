@@ -101,6 +101,8 @@ describe("会话轨迹", () => {
     render(<AgentRunDetailView sessionId="sess-1" role="admin" />);
 
     const turns = await screen.findAllByTestId("agent-run-turn");
+    expect(screen.getByText("会话 sess-1")).toBeVisible();
+    expect(within(screen.getByTestId("agent-run-session")).getByText("正常")).toBeVisible();
     expect(turns.map((turn) => within(turn).getByRole("heading").textContent)).toEqual([
       "第 1 轮 · 出错 · 2026-12-08 10:00",
       "第 2 轮 · 正常 · 2026-12-08 10:01",
@@ -123,6 +125,24 @@ describe("会话轨迹", () => {
     );
     expect(screen.getByTestId("agent-run-back-link")).toHaveAttribute("href", "/agent-runs");
     expect(fetchMock).toHaveBeenCalledWith("/api/v1/agent-runs/sess-1", expect.anything());
+  });
+
+  it("会话尚无对话时仍能从顶层会话字段显示详情和空状态", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json({
+          ...makeSession({ session_id: "empty-session", turn_count: 0, last_status: null }),
+          turns: [],
+        }),
+      ),
+    );
+    render(<AgentRunDetailView sessionId="empty-session" role="buyer" />);
+
+    const session = await screen.findByTestId("agent-run-session");
+    expect(screen.getByText("会话 empty-session")).toBeVisible();
+    expect(within(session).getByText("-")).toBeVisible();
+    expect(screen.queryByTestId("agent-run-turn")).toBeNull();
   });
 
   it("采购员从采购单找到生成对话，并能回到草稿", async () => {

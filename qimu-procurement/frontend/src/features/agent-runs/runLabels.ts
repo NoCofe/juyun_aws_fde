@@ -27,6 +27,7 @@ export const RUN_STATUS_LABELS: Record<string, string> = {
 export const STEP_TYPE_LABELS: Record<string, string> = {
   model: "模型调用",
   tool: "工具调用",
+  guard: "规则检查",
 };
 
 export function toolLabel(name: string): string {

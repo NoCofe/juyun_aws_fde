@@ -14,7 +14,7 @@ export function makeSession(overrides: Partial<AgentRunSession> = {}): AgentRunS
     turn_count: 2,
     total_input_tokens: 6400,
     total_output_tokens: 800,
-    status: "ok",
+    last_status: "ok",
     ...overrides,
   };
 }
@@ -25,7 +25,7 @@ export function makeRunList(overrides: Partial<AgentRunList> = {}): AgentRunList
 
 export function makeRunDetail(): AgentRunDetail {
   return {
-    session: makeSession(),
+    ...makeSession(),
     turns: [
       {
         turn_id: 12,

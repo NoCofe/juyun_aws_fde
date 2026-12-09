@@ -272,7 +272,7 @@ export interface AgentRunSession {
   turn_count: number;
   total_input_tokens: number | null;
   total_output_tokens: number | null;
-  status: string;
+  last_status: "ok" | "error" | "refused" | null;
 }
 
 export interface AgentRunList {
@@ -286,7 +286,7 @@ export interface AgentRunList {
 export interface AgentRunStep {
   step_id: number | string;
   seq: number;
-  type: "model" | "tool";
+  type: "model" | "tool" | "guard";
   name: string;
   input_summary: string | null;
   output_summary: string | null;
@@ -314,7 +314,6 @@ export interface AgentRunTurn {
   steps: AgentRunStep[];
 }
 
-export interface AgentRunDetail {
-  session: AgentRunSession;
+export interface AgentRunDetail extends AgentRunSession {
   turns: AgentRunTurn[];
 }

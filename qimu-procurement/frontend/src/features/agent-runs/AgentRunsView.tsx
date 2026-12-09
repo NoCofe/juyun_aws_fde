@@ -31,7 +31,11 @@ const columns: Column<AgentRunSession>[] = [
     numeric: true,
     render: (row) => formatTokens(row.total_input_tokens, row.total_output_tokens),
   },
-  { key: "status", header: "状态", render: (row) => labelOf(RUN_STATUS_LABELS, row.status) },
+  {
+    key: "status",
+    header: "状态",
+    render: (row) => labelOf(RUN_STATUS_LABELS, row.last_status ?? "-"),
+  },
   {
     key: "open",
     header: "轨迹",
