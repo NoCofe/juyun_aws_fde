@@ -62,9 +62,18 @@ export function OrderDetailView({ poNo, user }: OrderDetailViewProps) {
 
   return (
     <>
-      <Link href="/orders" className="qm-back-link" data-testid="order-back-link">
-        &lt; 返回我的采购单
-      </Link>
+      <div className="qm-order-nav">
+        <Link href="/orders" className="qm-back-link" data-testid="order-back-link">
+          &lt; 返回我的采购单
+        </Link>
+        <Link
+          href={`/agent-runs/by-po/${encodeURIComponent(order.po_no)}`}
+          className="qm-back-link"
+          data-testid="order-agent-run-link"
+        >
+          查看生成对话
+        </Link>
+      </div>
       {order.status === "DRAFT" && user.role === "buyer" ? (
         <DraftEditor order={order} onChange={setData} />
       ) : (

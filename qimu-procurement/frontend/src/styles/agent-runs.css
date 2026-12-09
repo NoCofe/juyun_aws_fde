@@ -1,0 +1,88 @@
+/* 二期：助手运行记录页面，以及聊天窗口里的工具、数据时点和草稿提示。 */
+.qm-order-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  align-items: center;
+}
+.qm-run-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--qm-space-2) var(--qm-space-3);
+  align-items: center;
+  margin-top: var(--qm-space-3);
+  color: var(--qm-text-secondary);
+  font-size: var(--qm-font-note);
+}
+.qm-run-facts {
+  display: grid;
+  grid-template-columns: minmax(96px, max-content) minmax(0, 1fr);
+  gap: 6px var(--qm-space-3);
+  margin: 0 0 var(--qm-space-3);
+}
+.qm-run-facts dt {
+  color: var(--qm-text-secondary);
+  font-size: var(--qm-font-note);
+}
+.qm-run-facts dd {
+  margin: 0;
+  min-width: 0;
+}
+.qm-run-session {
+  padding: var(--qm-space-3);
+  border: 1px solid var(--qm-border);
+  border-radius: var(--qm-radius-md);
+  background: var(--qm-surface);
+  box-shadow: var(--qm-shadow);
+}
+.qm-run-turns {
+  display: grid;
+  gap: var(--qm-space-3);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.qm-run-turn-title {
+  margin: 0 0 var(--qm-space-2);
+  font-size: var(--qm-font-card-title);
+}
+.qm-run-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.qm-assistant-steps {
+  border-top: 1px solid var(--qm-border);
+  padding-top: 8px;
+  font-size: 0.83rem;
+}
+.qm-assistant-steps h3 {
+  margin-bottom: 6px;
+  color: var(--qm-text-secondary);
+  font-size: inherit;
+}
+.qm-assistant-steps ul {
+  display: grid;
+  gap: 5px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.qm-assistant-steps li > span {
+  display: block;
+  color: var(--qm-text-secondary);
+}
+.qm-assistant-data-time {
+  margin: 0;
+  color: var(--qm-text-secondary);
+  font-size: var(--qm-font-note);
+}
+.qm-assistant-data-stale {
+  color: var(--qm-warning);
+  font-weight: 700;
+}
+.qm-assistant-fallback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 6px 0 0;
+}

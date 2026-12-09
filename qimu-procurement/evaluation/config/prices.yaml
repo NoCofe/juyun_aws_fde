@@ -1,0 +1,15 @@
+# Bedrock 按需价格，美元 / 每 100 万 token，us-east-1。
+# 价格会变动：正式评估前请核对并更新。
+# 每次对话费用 = 输入 token × 输入单价 + 输出 token × 输出单价（只计模型调用，不含 AgentCore 运行时费用）。
+# 来源：AWS Price List API（aws pricing get-products --region us-east-1，service-code AmazonBedrock，
+# 价目表版本 20261204184017，生效日期 2026-12-01），2026-12-09 核对：
+# - Nova 2.0 Lite：USE1-Nova2.0Lite-input-tokens 0.00033 美元/千 token，USE1-Nova2.0Lite-output-tokens
+#   0.00275 美元/千 token（On-demand Inference）。原先假设的 0.30 / 2.50 是 global 跨区域推理价
+#   （-cross-region-global），本项目用的 us. 推理配置按标准按需价计。
+# - Nova Pro：USE1-NovaPro-input-tokens 0.0008、USE1-NovaPro-output-tokens 0.0032 美元/千 token，与原假设一致。
+us.amazon.nova-2-lite-v1:0:
+  input_per_million: 0.33
+  output_per_million: 2.75
+us.amazon.nova-pro-v1:0:
+  input_per_million: 0.80
+  output_per_million: 3.20

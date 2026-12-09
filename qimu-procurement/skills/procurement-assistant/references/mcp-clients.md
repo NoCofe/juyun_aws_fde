@@ -22,9 +22,45 @@ MCP 令牌有效期最多一小时且不会超过原会话；原会话注销、�
 OAuth 提供者密钥或服务签名密钥。不要把令牌写进项目、聊天消息、命令参数或日志；
 使用操作系统密钥链或由受信任环境向客户端注入，过期后重新取得。
 
+## 线上地址
+
+部署到 AWS 后（见 [部署说明](../../../deploy/README.md)），MCP 随后端经 CloudFront 用 HTTPS 提供：
+`https://<CloudFront 域名>/mcp`，例如 `https://d1234abcd.cloudfront.net/mcp`。域名在部署时由
+`deploy/scripts/01-web-stack.sh` 打印，也保存在 SSM 参数 `/qimu/web/domain`。部署脚本按这个域名写入
+后端的 `QM_MCP_ALLOWED_HOSTS`（主机白名单）和 `QM_AGENT_TOOL_URL`（Agent 调用工具的地址），
+不需要手工配置。令牌仍从线上网页登录后在「MCP 客户端连接」取得，只读，最长一小时；
+线上地址只用 HTTPS，不要改用 EC2 地址或 HTTP。下文示例里的本机地址换成线上地址即可。
+
 知识工具 `procurement_knowledge(query)` 接受不超过 240 字的简短主题，例如「什么是再订货点？」。
 返回已核实的回答和出处，或说明没有依据；模拟案例会明确标注，不能当作真实客户数据或本公司制度。
 它不打开用户提供的链接，也不查询真实客户或账户。业务查询工具仍遵守原有角色和供应商权限。
+
+## Kiro IDE / Kiro CLI
+
+在工作区的 `.kiro/settings/mcp.json`（只对本工作区生效）或用户级 `~/.kiro/settings/mcp.json` 中添加
+远程服务器，令牌用 `${QIMU_MCP_TOKEN}` 引用环境变量，不写实际值：
+
+```json
+{
+  "mcpServers": {
+    "qimu-procurement": {
+      "url": "https://<CloudFront 域名>/mcp",
+      "headers": { "Authorization": "Bearer ${QIMU_MCP_TOKEN}" },
+      "disabled": false,
+      "autoApprove": []
+    }
+  }
+}
+```
+
+- 本机试用时把 `url` 换成 `http://127.0.0.1:8000/mcp`（Kiro 只允许 localhost 使用 HTTP）。
+- 在启动 Kiro 的受信任环境设置 `QIMU_MCP_TOKEN`。Kiro 只展开已批准的环境变量：首次保存配置时
+  按提示批准，或在 Kiro 设置里搜索「Mcp Approved Env Vars」加入 `QIMU_MCP_TOKEN`。
+- 这个配置文件不要提交令牌；令牌过期（最长一小时）后重新取得并更新环境变量，再重连服务器。
+- `autoApprove` 保持为空，每次工具调用由用户确认；只读令牌看不到也调不了生成草稿等写工具。
+- 把本 skill 目录放到工作区 `.kiro/skills/procurement-assistant/`（保留 `references/`），在 Kiro 里
+  试问「今天该补哪些货？」「多少钱的采购单要经理批？」。
+  详见 [Kiro MCP 配置](https://kiro.dev/docs/mcp/configuration/)。
 
 ## Codex CLI / IDE
 
@@ -74,4 +110,4 @@ AWS Quick **桌面端本地连接器**支持 Streamable HTTP URL 和保存为秘
 连通以及身份映射，不能用测试账号、关闭认证或共享通用令牌替代。参见
 [AWS Quick 云 MCP 官方配置](https://docs.aws.amazon.com/quick/latest/userguide/mcp-integration.html)。
 上述客户端配置按官方文档编写；本仓库验证覆盖官方 Python SDK 握手、列工具、调用和权限隔离，
-不代表已在 Quick、Codex 或 Claude 用户账号中配置、试用或完成 AWS 部署。
+不代表已在 Quick、Kiro、Codex 或 Claude 用户账号中配置、试用或完成 AWS 部署。

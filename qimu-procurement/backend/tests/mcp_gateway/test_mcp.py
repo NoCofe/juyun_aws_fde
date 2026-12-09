@@ -122,6 +122,9 @@ def test_sdk_can_discover_and_call_role_scoped_read_tools(enabled: None) -> None
                     "pending_approvals",
                     "procurement_policy",
                     "procurement_knowledge",
+                    # 二期新增的只读工具；create_draft 只对 Agent 受众列出。
+                    "top_up_check",
+                    "my_orders",
                 }
                 assert all(tool.annotations and tool.annotations.readOnlyHint for tool in catalog)
                 assert all(schema["additionalProperties"] is False for schema in schemas.values())

@@ -1,0 +1,8 @@
+[
+  {
+    "name": "default",
+    "description": "FDE training account (AWS CLI profile juyun)",
+    "account": "265389775966",
+    "region": "us-east-1"
+  }
+]

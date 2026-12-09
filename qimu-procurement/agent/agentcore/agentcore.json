@@ -1,0 +1,57 @@
+{
+  "$schema": "https://schema.agentcore.aws.dev/v1/agentcore.json",
+  "name": "QimuProcurementAgent",
+  "version": 1,
+  "managedBy": "CDK",
+  "tags": {
+    "agentcore:created-by": "agentcore-cli",
+    "agentcore:project-name": "QimuProcurementAgent",
+    "project": "qimu-procurement"
+  },
+  "runtimes": [
+    {
+      "name": "QimuProcurementAgent",
+      "description": "Qimu procurement phase 2 assistant (Strands + Nova 2 Lite); tools via backend /mcp",
+      "build": "CodeZip",
+      "entrypoint": "main.py",
+      "codeLocation": "./",
+      "runtimeVersion": "PYTHON_3_12",
+      "networkMode": "PUBLIC",
+      "protocol": "HTTP",
+      "instrumentation": {
+        "enableOtel": true
+      },
+      "executionRoleArn": "arn:aws:iam::265389775966:role/qimu-agentcore-runtime",
+      "lifecycleConfiguration": {
+        "idleRuntimeSessionTimeout": 300,
+        "maxLifetime": 3600
+      },
+      "endpoints": {
+        "STAGING": {
+          "version": 1,
+          "description": "Candidate under evaluation; moved by deploy/scripts/03-agent.sh deploy"
+        },
+        "PROD": {
+          "version": 1,
+          "description": "Released version; moved only by deploy/scripts/03-agent.sh release after the gate"
+        }
+      },
+      "tags": {
+        "project": "qimu-procurement"
+      }
+    }
+  ],
+  "memories": [],
+  "knowledgeBases": [],
+  "credentials": [],
+  "evaluators": [],
+  "onlineEvalConfigs": [],
+  "agentCoreGateways": [],
+  "policyEngines": [],
+  "configBundles": [],
+  "abTests": [],
+  "harnesses": [],
+  "datasets": [],
+  "capacityProviders": [],
+  "payments": []
+}

@@ -1,0 +1,6 @@
+[project]
+name = "qimu-code-eval"
+version = "0.1.0"
+description = "栖木采购助手的 AgentCore 自定义代码评估器（红线、数字有出处）"
+requires-python = ">=3.12"
+dependencies = ["bedrock-agentcore"]

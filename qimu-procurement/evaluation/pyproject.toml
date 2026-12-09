@@ -1,0 +1,40 @@
+[project]
+name = "qimu-agent-eval"
+version = "0.1.0"
+description = "栖木采购二期：AI 补货凑单助手评估集、评估器、发布门禁和版本对比"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "httpx>=0.27,<1",
+    "boto3>=1.43,<2",
+    "pyyaml>=6,<7",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.2",
+    "ruff>=0.6",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+# 从工作区根目录或本目录运行都可以；rootdir 是本目录。
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+ignore = [
+    "RUF001", # 中文全角标点出现在字符串里是正常的
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.format]
+quote-style = "double"

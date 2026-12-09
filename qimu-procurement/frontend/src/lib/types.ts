@@ -4,7 +4,7 @@
 export type Role = "buyer" | "manager" | "admin";
 
 export type MenuKey =
-  "replenishment" | "my-orders" | "approvals" | "audit" | "simulation" | "assistant";
+  "replenishment" | "my-orders" | "approvals" | "audit" | "simulation" | "assistant" | "agent-runs";
 
 export type OrderStatus =
   "DRAFT" | "VOID" | "SUBMITTED" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "IN_WMS";
@@ -238,10 +238,83 @@ export interface AssistantSource {
   url?: string | null;
 }
 
+/** 本轮回答用到的模型调用和工具调用（简表，供聊天窗口显示依据）。 */
+export interface AssistantStep {
+  type: "model" | "tool";
+  name: string;
+  duration_ms: number;
+}
+
 export interface AssistantChatResponse {
   reply: string;
   sources?: AssistantSource[];
   links?: AssistantLink[];
   /** 本次对话的续询凭据。前端只原样转回服务端，不读取或保存。 */
   context?: string | null;
+  /** 二期：会话编号，同一页面的后续提问原样带回，保持多轮上下文。 */
+  session_id?: string | null;
+  turn_id?: number | string | null;
+  steps?: AssistantStep[];
+}
+
+export type AgentMode = "rules" | "agent-local" | "agentcore";
+
+/** 助手运行记录：一个会话（后端 agent_session）。 */
+export interface AgentRunSession {
+  session_id: string;
+  user_id: string;
+  user_role: Role | string;
+  mode: AgentMode | string;
+  prompt_version: string | null;
+  model_id: string | null;
+  started_at: string;
+  last_active_at: string;
+  turn_count: number;
+  total_input_tokens: number | null;
+  total_output_tokens: number | null;
+  status: string;
+}
+
+export interface AgentRunList {
+  items: AgentRunSession[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+/** 一次模型调用或工具调用；输入输出只保存摘要。 */
+export interface AgentRunStep {
+  step_id: number | string;
+  seq: number;
+  type: "model" | "tool";
+  name: string;
+  input_summary: string | null;
+  output_summary: string | null;
+  started_at: string | null;
+  duration_ms: number | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  error: string | null;
+}
+
+export interface AgentRunTurn {
+  turn_id: number | string;
+  turn_no: number;
+  user_message: string;
+  reply: string | null;
+  may_draft: boolean;
+  po_no: string | null;
+  trace_id: string | null;
+  status: string;
+  error: string | null;
+  duration_ms: number | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  created_at: string;
+  steps: AgentRunStep[];
+}
+
+export interface AgentRunDetail {
+  session: AgentRunSession;
+  turns: AgentRunTurn[];
 }

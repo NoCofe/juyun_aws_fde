@@ -8,11 +8,22 @@ import { Icon } from "@/components/Icon";
 import { askAssistant } from "@/lib/endpoints";
 import { errorText } from "@/lib/errorText";
 import type { AssistantChatResponse } from "@/lib/types";
+import { formatDuration, toolLabel } from "../agent-runs/runLabels";
 import { McpAccess } from "./McpAccess";
 import { safeAssistantHref, safeSourceHref, type AssistantRole } from "./safeHref";
 
 const MAX_MESSAGE_LENGTH = 1000;
 const MAX_CONTEXT_LENGTH = 128;
+const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const DATA_TIME = /数据截至\s*(\d{4}-\d{2}-\d{2}\s*\d{2}:\d{2})/;
+const DRAFT_HREF = /^\/orders\/[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const FALLBACK_PAGES = {
+  buyer: [
+    { href: "/replenishment", label: "今日补货", testId: "assistant-fallback-replenishment-link" },
+    { href: "/orders", label: "我的采购单", testId: "assistant-fallback-orders-link" },
+  ],
+  manager: [{ href: "/approvals", label: "待审批", testId: "assistant-fallback-approvals-link" }],
+} as const;
 const suggestionsByRole = {
   buyer: [
     { title: "今日补货", prompt: "今天该补哪些货？", hint: "查看负责供应商的补货建议" },
@@ -52,9 +63,49 @@ function AssistantAnswer({ answer, role }: { answer: AssistantChatResponse; role
     return [{ href, label: link.label }];
   });
 
+  const dataTime = DATA_TIME.exec(answer.reply)?.[1];
+  const stale = answer.reply.includes("数据可能过期");
+  const tools = (Array.isArray(answer.steps) ? answer.steps : []).filter(
+    (step) => step?.type === "tool" && typeof step.name === "string" && step.name,
+  );
+  const hasDraft = role === "buyer" && links.some(({ href }) => DRAFT_HREF.test(href));
+
   return (
     <>
       <p className="qm-assistant-message-text">{answer.reply}</p>
+      {dataTime || stale ? (
+        <p
+          className={`qm-assistant-data-time${stale ? " qm-assistant-data-stale" : ""}`}
+          data-testid="assistant-data-time"
+        >
+          {dataTime ? `数据截至 ${dataTime}` : null}
+          {stale ? `${dataTime ? "；" : ""}数据可能过期，请留意同步时间` : null}
+        </p>
+      ) : null}
+      {hasDraft ? (
+        <Alert tone="info" testId="assistant-draft-notice">
+          草稿已生成，助手不会替你提交。请打开采购单页面核对后本人确认。
+        </Alert>
+      ) : null}
+      {tools.length ? (
+        <section
+          className="qm-assistant-steps"
+          aria-label="本轮用到的工具"
+          data-testid="assistant-steps"
+        >
+          <h3>本轮用到的工具</h3>
+          <ul>
+            {tools.map((step, i) => (
+              <li key={i}>
+                <strong>{toolLabel(step.name)}</strong>
+                <span>
+                  {step.name} · {formatDuration(step.duration_ms)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {sources.length ? (
         <section className="qm-assistant-sources" aria-label="依据">
           <h3>依据</h3>
@@ -104,6 +155,7 @@ export function AssistantView({ role }: { role: AssistantRole }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const context = useRef<string | null>(null);
+  const sessionId = useRef<string | null>(null);
   const requestInFlight = useRef(false);
   const nextId = useRef(0);
   const transcript = useRef<HTMLDivElement>(null);
@@ -117,6 +169,7 @@ export function AssistantView({ role }: { role: AssistantRole }) {
   function clearConversation() {
     if (requestInFlight.current) return;
     context.current = null;
+    sessionId.current = null;
     setInput("");
     setMessages([]);
     setError(null);
@@ -133,15 +186,18 @@ export function AssistantView({ role }: { role: AssistantRole }) {
     setMessages((current) => [...current, { id: userId, kind: "user", content: question }]);
     setInput("");
     try {
-      const answer = await askAssistant(question, context.current);
+      const answer = await askAssistant(question, context.current, sessionId.current);
       if (typeof answer?.reply !== "string" || !answer.reply.trim()) {
         throw new Error("Missing assistant reply");
       }
-      const { context: nextContext, ...visibleAnswer } = answer;
+      const { context: nextContext, session_id: nextSession, ...visibleAnswer } = answer;
       context.current =
         typeof nextContext === "string" && nextContext.length <= MAX_CONTEXT_LENGTH
           ? nextContext
           : null;
+      if (typeof nextSession === "string" && SESSION_ID.test(nextSession)) {
+        sessionId.current = nextSession;
+      }
       const assistantId = nextId.current++;
       setMessages((current) => [
         ...current,
@@ -197,6 +253,12 @@ export function AssistantView({ role }: { role: AssistantRole }) {
 
       <div className="qm-assistant-layout">
         <section className="qm-assistant-workspace" aria-label="采购助手对话">
+          {/* 构建时写入：线上后端连 AgentCore STAGING 端点时提示用户 */}
+          {process.env.NEXT_PUBLIC_QM_AGENT_CHANNEL === "STAGING" ? (
+            <Alert tone="warning" testId="assistant-staging-notice">
+              预发版本，未通过发布门禁：回答仅供试用，以采购单页面为准。
+            </Alert>
+          ) : null}
           <div
             ref={transcript}
             className="qm-assistant-transcript"
@@ -248,7 +310,15 @@ export function AssistantView({ role }: { role: AssistantRole }) {
             ) : null}
             {error ? (
               <Alert tone="danger" testId="assistant-error">
-                {error}
+                <p>{error}</p>
+                <p className="qm-assistant-fallback" data-testid="assistant-error-fallback">
+                  助手暂时无法回答时，可以直接使用：
+                  {FALLBACK_PAGES[role].map(({ href, label, testId }) => (
+                    <Link key={href} href={href} prefetch={false} data-testid={testId}>
+                      {label}
+                    </Link>
+                  ))}
+                </p>
               </Alert>
             ) : null}
           </div>

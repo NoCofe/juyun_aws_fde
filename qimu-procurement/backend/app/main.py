@@ -7,6 +7,8 @@ U3、U4 只在下面增加自己的 include_router 这一行。
 from fastapi import FastAPI
 from starlette.routing import Route
 
+from app.agent_runs import api as agent_runs_api
+from app.agent_runs import models as agent_run_models  # noqa: F401
 from app.assistant import api as assistant_api
 from app.core.errors import install_error_handling
 from app.identity import api as identity_api
@@ -29,4 +31,5 @@ app.include_router(simulation_api.router, prefix="/api/v1")
 
 app.include_router(assistant_api.router, prefix="/api/v1")
 app.include_router(mcp_token_router, prefix="/api/v1")
+app.include_router(agent_runs_api.router, prefix="/api/v1")
 app.router.routes.append(Route("/mcp", endpoint=mcp_asgi, methods=["GET", "POST", "DELETE"]))

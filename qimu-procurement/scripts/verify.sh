@@ -38,6 +38,19 @@ if [ -f qimu-procurement/agentcore/pyproject.toml ]; then
   ran=$((ran + 1))
 fi
 
+if [ -f qimu-procurement/agent/pyproject.toml ]; then
+  echo "== Agent：pytest 测试（假模型和替身工具，不调用 AWS） =="
+  uv run --project qimu-procurement/agent --locked pytest qimu-procurement/agent/tests -q
+  ran=$((ran + 1))
+fi
+
+if [ -f qimu-procurement/evaluation/pyproject.toml ]; then
+  echo "== 评估：代码检查和 pytest 测试（录好的样例，不调用后端和 AWS） =="
+  uv run --project qimu-procurement/evaluation --locked ruff check qimu-procurement/evaluation
+  uv run --project qimu-procurement/evaluation --locked pytest qimu-procurement/evaluation/tests -q
+  ran=$((ran + 1))
+fi
+
 if [ -f qimu-procurement/frontend/package.json ]; then
   echo "== 前端：代码检查、类型检查、Vitest 测试、行覆盖率（≥80%）和生产构建 =="
   npm --prefix qimu-procurement/frontend run lint

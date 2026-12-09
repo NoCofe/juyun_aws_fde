@@ -37,6 +37,9 @@
   background: var(--qm-surface);
   box-shadow: var(--qm-shadow);
 }
+.qm-assistant-workspace > .qm-alert {
+  margin: clamp(13px, 2.5vw, 28px) clamp(13px, 2.5vw, 28px) 0;
+}
 .qm-assistant-transcript {
   display: flex;
   flex-direction: column;

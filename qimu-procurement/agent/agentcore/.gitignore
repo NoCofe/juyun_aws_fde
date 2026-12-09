@@ -1,0 +1,9 @@
+# 本地环境文件不提交
+.env.local
+# CDK 脚手架由 deploy/scripts/03-agent.sh 用 AgentCore CLI 生成，不提交
+cdk/
+# CLI 内部文件；部署状态 deployed-state.json 保留提交，便于追溯
+.cli/*
+!.cli/deployed-state.json
+.cache/*
+.llm-context/

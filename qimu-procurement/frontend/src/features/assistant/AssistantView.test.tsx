@@ -124,6 +124,22 @@ describe("采购助手对话", () => {
   });
 });
 
+describe("预发版本提示", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it("连 STAGING 端点时在对话顶部显示未通过发布门禁的提示", () => {
+    vi.stubEnv("NEXT_PUBLIC_QM_AGENT_CHANNEL", "STAGING");
+    render(<AssistantView role="buyer" />);
+    expect(screen.getByTestId("assistant-staging-notice")).toHaveTextContent(
+      "预发版本，未通过发布门禁：回答仅供试用，以采购单页面为准。",
+    );
+  });
+  it.each(["PROD", "rules", undefined])("渠道为 %s 时不显示预发提示", (channel) => {
+    vi.stubEnv("NEXT_PUBLIC_QM_AGENT_CHANNEL", channel);
+    render(<AssistantView role="manager" />);
+    expect(screen.queryByTestId("assistant-staging-notice")).not.toBeInTheDocument();
+  });
+});
+
 describe("采购助手权限和链接白名单", () => {
   it("只给采购员、经理显示对话入口，不改变现有菜单顺序", () => {
     expect(menusFor("buyer", ["replenishment", "my-orders"]).map((item) => item.key)).toEqual([
@@ -140,7 +156,7 @@ describe("采购助手权限和链接白名单", () => {
       menusFor("admin", ["simulation", "audit", "assistant", "constructor"]).map(
         (item) => item.key,
       ),
-    ).toEqual(["simulation", "audit"]);
+    ).toEqual(["simulation", "audit", "agent-runs"]);
   });
 
   it.each([
