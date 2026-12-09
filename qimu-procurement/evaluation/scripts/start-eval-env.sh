@@ -21,6 +21,9 @@ for port in $BACKEND_PORT $AGENT_PORT; do
   fi
 done
 export QM_DATABASE_URL="sqlite:///$DB"
+# Agent 模式要用 MCP 签名密钥签发工具令牌；没有时后端返回 MCP_DISABLED，Agent 不会被调用。
+# 评估环境每次启动用一个随机密钥，不写入任何文件。
+export QM_MCP_SIGNING_KEY="${QM_MCP_SIGNING_KEY:-$(openssl rand -hex 32)}"
 (cd "$BACKEND" && uv run python -m app.seed reset)
 AWS_PROFILE="${AWS_PROFILE:-juyun}" QM_AGENT_PORT=$AGENT_PORT QM_AGENT_HOST=127.0.0.1 \
   nohup uv run --directory "$AGENT" python -m qimu_agent.app > "$DATA/eval-agent-$VERSION.log" 2>&1 &
