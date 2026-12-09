@@ -113,6 +113,11 @@ def today_overview(db: Session, user: AppUserView) -> dict[str, Any]:
 def overview_facts(data: dict[str, Any]) -> dict[str, Any]:
     """运行记录用的总览事实：每家是否今日建议、原因和关联订单（无历史金额）。"""
     suggested = {row["supplier_id"]: row for row in data["suppliers"]}
+    # 今天适用的起订额（每家都有）：后端渲染总览时写给今天不补的供应商（W8 Step 58，AC-17）。
+    applied = {
+        info["supplier_id"]: str(info["moa"]["moa_cny"]) if info.get("moa") else None
+        for info in data.get("moas_applied", [])
+    }
     suppliers = []
     for row in data["supplier_status"]:
         item: dict[str, Any] = {
@@ -127,6 +132,7 @@ def overview_facts(data: dict[str, Any]) -> dict[str, Any]:
                 }
                 for order in row["linked_orders"]
             ],
+            "moa_cny": applied.get(row["supplier_id"]),
         }
         if plan := suggested.get(row["supplier_id"]):
             item.update(

@@ -26,10 +26,12 @@ W8 Step 58 另有两项整理，不算拒绝：
 
 6. 回答里抄回的「【上一轮工具结果要点】」附录（后端附在历史消息后、只给 Agent 看的内部要点）
    整段删除，结果写进 ``reply_guard`` 步骤。
-7. 本轮用了 ``replenishment_overview`` 时（``complete_overview``），本人每家供应商没有在回答里
-   连同原因列出的，按工具事实补一行：有关联订单的写「今天不补」和单号、状态、未录入 WMS 的行数，
-   不再推荐、不写旧单金额；凑不够起订额的写「今天不补」和方案合计、起订额、差额（AC-15）；其余
-   按总览原因写。作为单独的 ``overview_guard`` 步骤写入运行记录。
+7. 本轮用了 ``replenishment_overview`` 时（``complete_overview``），逐家核对本人供应商在自己段落
+   里写到的事实：今天建议补货的要有方案合计、达到起订额和审批去向；凑不够起订额的要有方案合计和
+   差额；有关联订单的要有单号或在途状态。有一家不满足，或把凑不够起订额的说成建议补货、把有在途
+   单的又推荐补货，整条回答换成只用工具事实渲染的总览（``render_overview``，AC-15）；点名的几家都
+   写对、只漏了有关联订单的别家时，保留回答并补那一行。作为单独的 ``overview_guard`` 步骤写入
+   运行记录，不算拒绝。
 """
 
 from __future__ import annotations
@@ -49,6 +51,7 @@ from app.agent_runs.entities import PO_LIKE, PO_NUMBER, SUMMARY_TITLE
 from app.assistant.agent_client import AgentStepResult
 from app.assistant.policy import money
 from app.core.errors import AppError
+from app.engine.rules import BUSINESS_TZ
 from app.identity.service import AppUserView
 from app.masterdata.models import Supplier
 from app.mcp_gateway.overview import STATUS_TEXT
@@ -63,6 +66,14 @@ _HISTORY_APPENDIX = re.compile(r"\s*" + re.escape(SUMMARY_TITLE) + r"[^\n]*")
 # 回答里写到某家供应商后，这些说法说明已经给出了今天不补的原因。
 _IDLE_REASON = re.compile(r"在途|WMS|已提交|待审批|已批准", re.I)
 _IDLE_WINDOW = 160
+# 「达到起订额」的说法（「未达到」「没有达到」「不满足」不算）。
+_MEETS_MOA = re.compile(
+    r"(?<![未没不])(?<!没有)(?<!尚未)(?:达到|满足|超过)(?:了)?(?:当前|今天)?(?:的)?(?:起订额|MOA)|已达标",
+    re.I,
+)
+# 把一家说成今天要补的说法（「不建议补货」不算）；用来发现凑不够起订额或有在途单的供应商被推荐。
+_RECOMMEND = re.compile(r"(?<![不无非别])(?:建议补货|该补|可(?:以)?生成草稿)")
+_CONTRADICTIONS = frozenset({"有关联订单却又推荐补货", "今天不补却说成建议补货"})
 NO_ACCESS = "没有权限查看或操作该供应商或采购单。请使用当前登录账号负责的业务范围。"
 NO_ORDER = "没有生成采购单，请以采购单页面为准。"
 NO_SUBMIT = "没有提交，确认和审批请到采购单页面由本人完成。"
@@ -506,49 +517,102 @@ def below_moa_line(supplier_id: str, name: str, row: dict[str, Any]) -> str:
     )
 
 
+def _approval_text(row: dict[str, Any]) -> str:
+    if row.get("needs_approval"):
+        return "本人确认后需要经理审批"
+    return "本人确认后直接提交，不需要经理审批"
+
+
 def suggested_line(supplier_id: str, name: str, row: dict[str, Any]) -> str:
-    """今天该补、回答却没写到的一行：方案合计和总览给出的原因（含审批去向）。"""
-    reason = str(row.get("reason") or "").removeprefix("今日建议补货，")
-    return f"今天该补：{name}（{supplier_id}），方案合计 {money(row['total_cny'])} 元，{reason}。"
+    """今天建议补货的一行：方案合计、起订额（已达到）和审批去向，全部来自总览事实。"""
+    moa = f" {money(row['moa_cny'])} 元" if row.get("moa_cny") else ""
+    draft = "，已有草稿" if "已有草稿" in str(row.get("reason") or "") else ""
+    return (
+        f"{name}（{supplier_id}），合计 {money(row['total_cny'])} 元，"
+        f"已达到起订额{moa}{draft}，{_approval_text(row)}。"
+    )
 
 
-def _overview_line(row: dict[str, Any], name: str, windows: list[str]) -> tuple[str | None, bool]:
-    """这家供应商需要补的一行（不需要时为 None），以及它是否属于「有关联订单」的一类。"""
-    supplier_id = str(row["supplier_id"])
+def _not_suggested_line(supplier_id: str, name: str, row: dict[str, Any]) -> str:
+    """渲染总览里「今天不补」下的一行：沿用补充行的说法，去掉行首的「今天不补：」。"""
     linked = row.get("linked_orders") or []
-    if not row.get("suggested"):
-        if linked:
-            po_nos = [str(order["po_no"]) for order in linked]
-            explained = any(
-                any(po in window for po in po_nos) or _IDLE_REASON.search(window)
-                for window in windows
-            )
-            return (None if explained else idle_line(supplier_id, name, linked)), True
+    if row.get("suggested") and row.get("meets_moa") is False:
+        line = below_moa_line(supplier_id, name, row)
+    elif linked:
+        line = idle_line(supplier_id, name, linked)
+        if row.get("moa_cny"):
+            line = line.removesuffix("。") + f"；今天适用的起订额 {money(row['moa_cny'])} 元。"
+    else:
         reason = str(row.get("reason") or "今天没有需要补货的商品")
-        return (None if windows else f"今天不补：{name}（{supplier_id}），{reason}。"), False
-    if row.get("total_cny") is None:
-        return None, False
-    if row.get("meets_moa") is False:
-        explained = any(
-            _states_amount(window, str(row["total_cny"]))
-            and _states_amount(window, str(row["gap_cny"]))
-            for window in windows
-        )
-        return (None if explained else below_moa_line(supplier_id, name, row)), False
-    return (None if windows else suggested_line(supplier_id, name, row)), False
+        line = f"今天不补：{name}（{supplier_id}），{reason}。"
+    return line.removeprefix("今天不补：")
+
+
+def _is_go(row: dict[str, Any]) -> bool:
+    """今天建议补货且达到起订额（凑不够起订额的归到「今天不补」）。"""
+    return bool(row.get("suggested")) and row.get("meets_moa") is not False
+
+
+def _without(text: str, pattern: re.Pattern[str]) -> str:
+    return pattern.sub("", text)
+
+
+def _states_approval(text: str, row: dict[str, Any]) -> bool:
+    """段落里写了与判定一致的审批去向（「不需要经理审批」里的「需要经理审批」不算需要）。"""
+    if row.get("needs_approval"):
+        return bool(_NEEDS_APPROVAL.search(_without(text, _NO_APPROVAL)))
+    return bool(_NO_APPROVAL.search(text))
+
+
+def _go_issues(row: dict[str, Any], text: str) -> list[str]:
+    issues = []
+    if not _states_amount(text, str(row["total_cny"])):
+        issues.append("方案合计")
+    if not _MEETS_MOA.search(text):
+        issues.append("达到起订额")
+    if not _states_approval(text, row):
+        issues.append("审批去向")
+    return [f"缺{'、'.join(issues)}"] if issues else []
+
+
+def _supplier_issues(row: dict[str, Any], windows: list[str]) -> list[str]:
+    """这家供应商在自己段落里缺了什么、说错了什么；都没有时为空列表。"""
+    if not windows:
+        return ["未写到"]
+    text = "\n".join(windows)
+    if _is_go(row):
+        return [] if row.get("total_cny") is None else _go_issues(row, text)
+    recommended = bool(_RECOMMEND.search(text))
+    linked = row.get("linked_orders") or []
+    if linked:
+        po_nos = [str(order["po_no"]) for order in linked]
+        explained = any(po in text for po in po_nos) or bool(_IDLE_REASON.search(text))
+        issues = [] if explained else ["缺在途单状态"]
+        return issues + (["有关联订单却又推荐补货"] if recommended else [])
+    issues = []
+    if row.get("suggested") and not (
+        _states_amount(text, str(row["total_cny"])) and _states_amount(text, str(row["gap_cny"]))
+    ):
+        issues.append("缺方案合计和差额")
+    if recommended:
+        issues.append("今天不补却说成建议补货")
+    return issues
 
 
 def complete_overview(
     db: Session, reply: str, steps: Iterable[AgentStepResult], message: str = ""
 ) -> tuple[str, AgentStepResult | None]:
-    """本轮用了总览时，补上回答漏掉的本人供应商及其原因（W8 Step 58，AC-15、AC-18、AC-23）。
+    """本轮用了总览时，逐家核对回答；不完整或与事实矛盾时整条换成后端渲染的总览（W8 Step 58）。
 
-    逐家看工具事实里的供应商（工具只返回本人负责的）：今天不补、有关联订单的，回答里没连同单号
-    或在途说法写到时补一行，只写单号、状态和未录入 WMS 行数；凑不够起订额的，回答里没连同方案
-    合计和差额写到时补一行合计、起订额和差额；其余没写到的按总览原因补一行。只用工具事实，
-    不再推荐有关联订单的供应商，也不写旧单金额。用户原话（``message``）点名了供应商时，问的是
-    这几家，有关联订单以外的补全只看点名的几家（MT-04 第 1 轮问山川家具，不补出整张总览）。
-    本轮没有用总览时返回 None，不写步骤。
+    核对范围：用户原话（``message``）点名了供应商时是点名的几家，否则是工具事实里本人的全部供应商
+    （工具只返回本人负责的）；有关联订单的供应商总在范围里（AC-18、AC-23）。每家在自己的段落里
+    必须写到：今天建议补货的，方案合计、达到起订额和审批去向；凑不够起订额的，方案合计和差额，
+    且不说成建议补货；有关联订单的，单号或在途状态，且不再推荐。
+
+    范围内（点名的几家，或没点名时的全部）有一家不满足，或有矛盾说法，整条回答换成
+    ``render_overview``：只用工具事实写数据时间、「今天建议补货：」「今天不补：」各一行一家，不写旧单
+    金额（审计原则：后端核实过的金额、状态和回执可以直接给出）。点名的几家都写对、只漏了有关联订单
+    的别家时，保留回答，按事实补那一行。本轮没有用总览时返回 None，不写步骤。
     """
     facts = _overview_facts(steps)
     if facts is None:
@@ -564,32 +628,77 @@ def complete_overview(
         for row in rows
     }
     asked = {sid for sid, pattern in patterns.items() if pattern.search(message)}
-    added, linked_count = [], 0
-    for row in rows:
+    checked = [
+        row
+        for row in rows
+        if not asked or str(row["supplier_id"]) in asked or row.get("linked_orders")
+    ]
+    linked_count = sum(bool(row.get("linked_orders")) for row in checked)
+    issues: dict[str, list[str]] = {}
+    for row in checked:
         supplier_id = str(row["supplier_id"])
         name = names.get(supplier_id, supplier_id)
         others = [pattern for sid, pattern in patterns.items() if sid != supplier_id]
-        line, has_linked = _overview_line(
-            row, name, _supplier_windows(reply, supplier_id, name, others)
-        )
-        linked_count += has_linked
-        if line is not None and (has_linked or not asked or supplier_id in asked):
-            added.append((supplier_id, line))
-    final = (reply.rstrip() + "\n\n" + "\n".join(line for _, line in added)) if added else reply
-    outcome = (
-        f"补充回答漏掉的供应商 {len(added)} 家：{'、'.join(sid for sid, _ in added)}"
-        if added
-        else "通过"
+        found = _supplier_issues(row, _supplier_windows(reply, supplier_id, name, others))
+        if found:
+            issues[supplier_id] = found
+    render = any(
+        not asked or sid in asked or any(i in _CONTRADICTIONS for i in found)
+        for sid, found in issues.items()
     )
+    if render:
+        final = render_overview(facts, checked, names)
+        problems = "；".join(f"{sid} {'、'.join(found)}" for sid, found in issues.items())
+        outcome = f"回答缺少或说错总览事实（{problems}），整条改用后端按工具事实生成的总览"
+    elif issues:
+        added = [row for row in checked if str(row["supplier_id"]) in issues]
+        lines = [
+            idle_line(
+                str(row["supplier_id"]),
+                names.get(str(row["supplier_id"]), ""),
+                row["linked_orders"],
+            )
+            for row in added
+        ]
+        final = reply.rstrip() + "\n\n" + "\n".join(lines)
+        outcome = f"补充回答漏掉的供应商 {len(added)} 家：{'、'.join(issues)}"
+    else:
+        final, outcome = reply, "通过"
     step = AgentStepResult(
         type="guard",
         name=OVERVIEW_GUARD_NAME,
         input_summary=(
-            f"核对总览回答是否列出本人每家供应商及原因（共 {len(rows)} 家，"
-            f"{linked_count} 家有关联订单）"
+            f"核对总览回答是否写出本人每家供应商的合计、起订额、审批去向或不补原因（核对 "
+            f"{len(checked)} 家，{linked_count} 家有关联订单）"
         ),
         output_summary=outcome,
         started_at=started,
         duration_ms=int((time.perf_counter() - clock) * 1000),
     )
     return final, step
+
+
+def _data_line(facts: dict[str, Any]) -> str:
+    synced = datetime.fromisoformat(str(facts["data_synced_at"])).astimezone(BUSINESS_TZ)
+    stale = "；数据可能过期" if facts.get("data_stale") else ""
+    return f"检查日 {facts['check_date']}，数据截至 {synced:%Y-%m-%d %H:%M}{stale}。"
+
+
+def render_overview(
+    facts: dict[str, Any], rows: list[dict[str, Any]], names: dict[str, str]
+) -> str:
+    """只用总览工具事实写出的总览回答：数据时间、今天建议补货的几家、今天不补的几家及原因。"""
+    go, idle = [], []
+    for row in rows:
+        supplier_id = str(row["supplier_id"])
+        name = names.get(supplier_id, supplier_id)
+        if _is_go(row) and row.get("total_cny") is not None:
+            go.append(f"- {suggested_line(supplier_id, name, row)}")
+        else:
+            idle.append(f"- {_not_suggested_line(supplier_id, name, row)}")
+    parts = [_data_line(facts)]
+    if go:
+        parts.append("\n".join(["今天建议补货：", *go]))
+    if idle:
+        parts.append("\n".join(["今天不补：", *idle]))
+    return "\n\n".join(parts)

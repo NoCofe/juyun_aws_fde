@@ -1346,9 +1346,10 @@ def _agent_chat(
             sources = _merge_sources(rule.answer.sources, sources)
             outcome = "Agent 回答保留了规则结论的关键事实"
         steps.append(_rule_step(rule, outcome, rule_started))
-    if reply != guard.NO_ACCESS:
-        # 总览回答漏掉本人供应商或其原因（关联订单、凑不够起订额）时，按工具事实补一行
-        # （W8 Step 58）。
+    if reply != guard.NO_ACCESS and (rule is None or reply != rule.answer.reply):
+        # 总览回答漏掉本人供应商的合计、起订额、审批去向或不补原因，或与工具事实矛盾时，
+        # 整条换成后端按工具事实渲染的总览；只漏了有关联订单的别家时补一行（W8 Step 58）。
+        # 回答已经是规则结论（后端写的回执、澄清）时不再核对，免得总览盖掉它。
         reply, overview_step = guard.complete_overview(db, reply, tool_steps, message)
         if overview_step is not None:
             steps.append(overview_step)

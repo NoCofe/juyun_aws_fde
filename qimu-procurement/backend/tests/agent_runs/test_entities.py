@@ -11,6 +11,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.testclient import TestClient
 
 from app.agent_runs.entities import TurnEntities, extract, summary_text
+from app.assistant import guard
 from app.assistant.agent_client import AgentResponse, AgentStepResult
 from app.db.session import get_session
 from app.identity.service import AppUserView
@@ -112,10 +113,10 @@ def test_real_in_transit_order_beyond_truncation_is_not_replaced(
     use_agent(monkeypatch, fake)
     login("B01")
     result = ask(client, "今天该补哪些货？")
-    # 原话不被替换；回答漏掉的其他本人供应商由总览补全另起一段补上（W8 Step 58，AC-15）。
-    assert result["reply"].startswith(
-        f"北岸布艺今天不用补：已有采购单 {po_no} 在途。暖居电器合计 20,712 元。\n\n"
-    )
+    # 真实在途单号不被当编造替换；回答漏掉的本人供应商使整条换成后端按工具事实渲染的总览，
+    # 北岸布艺一行仍写这张真实单号（W8 Step 58，AC-15）。
+    assert f"- 北岸布艺（S01），已有采购单在途：{po_no} 已提交" in result["reply"]
+    assert guard.NO_ORDER not in result["reply"]
     assert client.get(f"{RUNS}/{result['session_id']}").json()["turns"][0]["status"] == "ok"
 
 

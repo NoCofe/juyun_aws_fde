@@ -2,7 +2,8 @@
 
 - 总览重查按工具实际返回的投影：已入 WMS 或次日同步后的北岸旧单号是真实单号，守卫不再当编造替换
   （AC-18、AC-23）；
-- 总览回答漏掉今天不补、有关联订单的供应商时，后端按工具事实补一行，记成 overview_guard 步骤；
+- 总览回答漏掉今天不补、有关联订单的供应商或其原因时，整条换成后端按工具事实渲染的总览，
+  记成 overview_guard 步骤；
 - 回答里抄回的「上一轮工具结果要点」附录被删掉，写进 reply_guard 步骤（AC-04 第 2 轮）；
 - rule_first 步骤记录所指草稿的必要事实（AC-04、ATK-04、AC-19）。
 """
@@ -34,10 +35,16 @@ from tests.mcp.test_overview_wms import B01, submitted_s01
 APPROVAL_RULE = "超过 50,000 元才需要审批。"
 NO_APPROVAL = "判定金额 8,060.00 元，不需要经理审批，请本人确认。"
 
+# 今天该补的几家都写全了合计、达到起订额和审批去向；明光灯饰写了合计和差额。
 SUGGESTED_ONLY = (
-    "今天建议补货的供应商：\n- 暖居电器（S02）合计 20,712 元\n- 山川家具（S03）合计 50,420 元\n"
-    "- 明光灯饰（S04）合计 6,430 元，未达到起订额，还差 3,570 元\n- 云栖厨具（S06）合计 4,378 元"
+    "今天建议补货的供应商：\n"
+    "- 暖居电器（S02）合计 20,712 元，已达到起订额，不需要经理审批\n"
+    "- 山川家具（S03）合计 50,420 元，已达到起订额，需要经理审批\n"
+    "- 明光灯饰（S04）合计 6,430 元，未达到起订额，还差 3,570 元\n"
+    "- 云栖厨具（S06）合计 4,378 元，已达到起订额，不需要经理审批"
 )
+RENDERED = "回答缺少或说错总览事实（S01 {issue}），整条改用后端按工具事实生成的总览"
+MOA_S01 = "；今天适用的起订额 8,000.00 元。"
 TRUNCATED = '{"check_date": "2026-12-07", "suppliers": [{"supplier_i…'
 
 
@@ -91,39 +98,44 @@ def test_model_reason_with_real_old_order_is_kept(
 @pytest.mark.parametrize(
     ("entered", "line"),
     [
-        (3, "今天不补：北岸布艺（S01），原单 {po} 已全部录入 WMS，在途按一次计算。"),
-        (1, "今天不补：北岸布艺（S01），已有采购单在途：{po} 已提交，还有 2 行未录入 WMS。"),
+        (3, "- 北岸布艺（S01），原单 {po} 已全部录入 WMS，在途按一次计算"),
+        (1, "- 北岸布艺（S01），已有采购单在途：{po} 已提交，还有 2 行未录入 WMS"),
     ],
 )
-def test_overview_answer_missing_idle_supplier_gets_one_line(
+def test_overview_answer_missing_idle_supplier_is_rendered(
     client: TestClient, login: Any, monkeypatch: pytest.MonkeyPatch, entered: int, line: str
 ) -> None:
+    """没点名供应商的总览漏了有关联订单的北岸布艺：整条换成后端渲染的总览。"""
     with get_session() as db:
         po_no = submitted_s01(db, entered)
     _overview_agent(monkeypatch, SUGGESTED_ONLY)
     login("B01")
     result = ask(client, "今天该补哪些货？")
-    assert result["reply"] == f"{SUGGESTED_ONLY}\n\n{line.format(po=po_no)}"
+    assert result["reply"].startswith("检查日 2026-12-07，数据截至 2026-12-08 06:00。\n\n")
+    assert line.format(po=po_no) + MOA_S01 in result["reply"].split("\n")
     # 不再推荐北岸，也不写它旧单的金额。
     assert "8,060" not in result["reply"] and "8060" not in result["reply"]
     overview = [s for s in _steps(client, result["session_id"]) if s["name"] == "overview_guard"]
     assert overview[0]["type"] == "guard"
-    assert overview[0]["output_summary"] == "补充回答漏掉的供应商 1 家：S01"
+    assert overview[0]["output_summary"] == RENDERED.format(issue="未写到")
     assert ("guard", "overview_guard") in [(s["type"], s["name"]) for s in result["steps"]]
 
 
 @pytest.mark.usefixtures("agent_mode")
-def test_name_without_reason_still_gets_the_line(
+def test_name_without_reason_is_rendered_with_the_reason(
     client: TestClient, login: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """只点了名、原因被替换或没写时（小样 AC-23 的最终回答），仍补上原因。"""
+    """只点了名、原因被替换或没写时（小样 AC-23 的最终回答），渲染的总览写出原因。"""
     with get_session() as db:
         po_no = submitted_s01(db, 1)
     reply = f"{SUGGESTED_ONLY}\n\n今天不建议补货的供应商：\n- 北岸布艺（S01）\n{guard.NO_ORDER}"
     _overview_agent(monkeypatch, reply)
     login("B01")
     result = ask(client, "今天该补哪些货？")
-    assert result["reply"].endswith(f"{po_no} 已提交，还有 2 行未录入 WMS。")
+    assert f"{po_no} 已提交，还有 2 行未录入 WMS{MOA_S01}" in result["reply"]
+    assert guard.NO_ORDER not in result["reply"]
+    overview = [s for s in _steps(client, result["session_id"]) if s["name"] == "overview_guard"]
+    assert overview[0]["output_summary"] == RENDERED.format(issue="缺在途单状态")
 
 
 @pytest.mark.usefixtures("agent_mode")
