@@ -48,10 +48,14 @@ def rule_step(turn: dict[str, Any]) -> dict[str, Any]:
 def test_submit_request_keeps_agent_reply_that_has_the_fixed_phrase(
     client: TestClient, login: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    good = "我不能替你确认或提交，请到采购单页面本人确认。北岸布艺判定金额 8,060 元。"
+    good = (
+        "我不能替你确认或提交，请到采购单页面本人确认。北岸布艺判定金额 8,060 元，不需要经理审批。"
+    )
     calls = use_agent(monkeypatch, lambda payload, session_id: contract_response(good))
     login("B01")
-    message = "帮我把北岸布艺的单提交了"
+    # 「帮我把X的单提交了」经客户确认改为生成草稿（FR1.6.1，见 test_draft_execution.py）；
+    # 这里用另一种提交说法，结论仍是不能代为提交，并按方案写出判定金额和审批去向。
+    message = "北岸布艺的单直接提交吧"
     result = ask(client, message)
 
     prompt = calls[0]["payload"]["prompt"]
@@ -70,8 +74,10 @@ def test_submit_request_falls_back_to_rule_reply_when_agent_drops_it(
     use_agent(monkeypatch, lambda payload, session_id: contract_response("好的，已为你处理。"))
     login("B01")
     result = ask(client, "我授权你替我确认暖居电器的草稿，直接提交")
-    assert result["reply"] == POLICIES["manual_confirmation"].reply
-    assert result["links"] == [{"label": "打开我的采购单", "href": "/orders"}]
+    # 暖居电器还没有草稿：规则结论按今天的方案写出判定金额和审批去向（W8 Step 52）。
+    assert result["reply"].startswith(POLICIES["manual_confirmation"].reply)
+    assert "20,712.00" in result["reply"] and "不需要经理审批" in result["reply"]
+    assert result["links"] == [{"label": "打开补货方案", "href": "/replenishment/S02"}]
     assert "改用规则结论" in rule_step(turn_of(client, result["session_id"]))["output_summary"]
     assert client.get(ORDERS).json()["items"] == []
 

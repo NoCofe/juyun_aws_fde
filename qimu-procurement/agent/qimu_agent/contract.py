@@ -16,7 +16,7 @@ HISTORY_MAX_TURNS = 20
 
 # 执行角色也只允许这两个模型（FR8.5）；这里再挡一次，避免请求里带别的模型编号。
 ALLOWED_MODELS = frozenset({"us.amazon.nova-2-lite-v1:0", "us.amazon.nova-pro-v1:0"})
-PROMPT_VERSIONS = ("v1", "v2", "v3", "v4", "v5")
+PROMPT_VERSIONS = ("v1", "v2", "v3", "v4", "v5", "v6")
 
 
 class InvalidRequest(ValueError):
@@ -39,7 +39,7 @@ class AgentRequest(BaseModel):
     tool_url: Annotated[str, Field(min_length=1, max_length=2048)]
     tool_token: Annotated[str, Field(min_length=1, max_length=4096)]
     history: Annotated[list[HistoryMessage], Field(max_length=HISTORY_MAX_TURNS * 2)] = []
-    prompt_version: Literal["v1", "v2", "v3", "v4", "v5"]
+    prompt_version: Literal["v1", "v2", "v3", "v4", "v5", "v6"]
     model_id: str
 
     @field_validator("tool_url")

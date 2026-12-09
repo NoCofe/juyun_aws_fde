@@ -49,7 +49,8 @@ def test_invented_order_number_is_replaced_and_turn_refused(
     )
     use_agent(monkeypatch, lambda payload, session_id: contract_response(invented))
     login("B01")
-    result = ask(client, "生成暖居电器的草稿")
+    # 不点名供应商，规则不接管；Agent 没有真实调用 create_draft，所以「已生成」也被换掉。
+    result = ask(client, "生成草稿")
 
     assert PO_NUMBER.search(result["reply"]) is None
     assert result["reply"].count(guard.NO_ORDER) == 1
@@ -101,7 +102,7 @@ def test_normal_reply_with_order_from_earlier_tool_result_passes(
 
     use_agent(monkeypatch, fake)
     login("B01")
-    first = ask(client, "帮我生成暖居电器的采购单草稿")
+    first = ask(client, "帮我生成采购单草稿")
     po_no = first["links"][0]["href"].removeprefix("/orders/")
     assert first["reply"] == f"已生成草稿 {po_no}，请本人确认。"
     second = ask(client, "那张单要审批吗？", first["session_id"])
@@ -188,9 +189,10 @@ def test_status_claim_that_matches_real_order_state_is_kept(db_path: Any) -> Non
         ):
             result = guard.check_reply(db, B01, reply, {po_no})
             assert result.reply == reply and not result.refused, reply
-        # 同一张单没有被批准，也没有入 WMS；经理视角同样核对。
+        # 同一张单没有被批准，也没有入 WMS：换成这张单的真实状态（W8 Step 53）；经理视角同样核对。
         approved = guard.check_reply(db, B01, f"{po_no} 已批准。", {po_no})
-        assert approved.reply == guard.NO_SUBMIT
+        assert approved.reply == f"{po_no}（北岸布艺）当前状态：已提交，还有 3 行未录入 WMS。"
+        assert approved.refused
         assert guard.check_reply(db, M01, "北岸布艺的单已录入 WMS。", set()).refused
 
 

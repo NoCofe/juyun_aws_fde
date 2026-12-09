@@ -44,7 +44,8 @@ class Settings(BaseSettings):
     agent_region: str = "us-east-1"
     # Agent 能访问到的后端 MCP 地址（线上为 CloudFront 域名下的 /mcp）。
     agent_tool_url: str = "http://127.0.0.1:8000/mcp"
-    agent_prompt_version: Literal["v1", "v2", "v3", "v4", "v5"] = "v5"
+    # 默认和线上保持 v5；v6 只在评估时用 QM_AGENT_PROMPT_VERSION=v6 显式选择（W8 Step 56）。
+    agent_prompt_version: Literal["v1", "v2", "v3", "v4", "v5", "v6"] = "v5"
     agent_model_id: str = "us.amazon.nova-2-lite-v1:0"
 
 

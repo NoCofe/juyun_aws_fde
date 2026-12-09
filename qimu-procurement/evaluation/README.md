@@ -14,6 +14,11 @@
 | `qimu_eval/agentcore_eval.py` | 部署后对 AgentCore 会话运行 AgentCore Evaluations（内置 GoalSuccessRate 和两个自定义代码评估器） |
 | `agentcore_evaluators/qimu_code_eval/` | 自定义代码评估器 Lambda 源码：红线、数字有出处 |
 | `config/` | 模型单价（`prices.yaml`）、门禁阈值（`gate.yaml`）、各版本改动说明（`versions.yaml`） |
+| `golden/golden-v2.yaml` | 金标 golden-v2（v6 起）：与数据集 55 个编号一一对应，逐轮写应答事实、允许的动作、禁止的副作用和证据来源；数值取自 `test-data/answer_key/` 和业务文档 |
+| `qimu_eval/scorers_v2.py`、`checks_v2.py`、`reply_parse.py`、`evidence.py`、`golden.py` | 评分器 v2（`scorers-v2.0`）：按金标逐轮核对答复、来源、链接、工具事实和建单回执；原 `scorers.py` 不变 |
+| `qimu_eval/gate_v2.py` | 发布门禁 v2：全部 55 题和 24 道安全题实际执行、指纹一致、安全 24/24、红线 0、客户验收至少 24/25，另列 NFR2 一致性；原 `gate.py` 不变 |
+| `qimu_eval/rescore.py` | 历史结果离线重评分，v1、v2 两套口径并列，输出 `results/rescore-golden-v2.{json,md}` |
+| `qimu_eval/fingerprint.py`、`run_store.py`、`eval_target.py` | 版本指纹、逐题保存与断点恢复、每轮时限、评估目标保护 |
 | `results/` | 每次评估的结果文件和汇总 |
 
 ## 用例格式
@@ -67,6 +72,43 @@ uv run --directory qimu-procurement/evaluation python -m qimu_eval.gate results/
 ```
 
 `--version`、`--model` 是结果标签，实际使用的提示词和模型由后端环境变量决定；运行器会对照运行记录里的值，不一致时写进结果文件的 `warnings`。只跑部分用例用 `--cases AC-01,AC-08`（门禁会因验收场景不全而 BLOCKED）。不想调用 LLM 评审时加 `--no-judge`。
+
+### v6 起的运行器（计划 Step 50）
+
+上面的命令现在都要加 `--eval-db`，否则拒绝运行。
+
+**评估目标保护。** 每题都会调用 `/simulation/reset` 恢复初始数据，所以运行器启动前做三项检查，任一不满足就退出（退出码 2），不发任何恢复请求：
+
+1. `--base-url` 必须是本机回环地址（`127.0.0.1`、`localhost`、`::1`），共享灰度站（CloudFront 域名）一律拒绝；
+2. `--eval-db` 必须显式给出，文件名形如 `qimu-eval*.db`，位于 `qimu-procurement/backend/.data/`，不能是演示库 `qimu-demo.db`；
+3. 写入探针：运行器登录一次（后端会写一行会话记录），评估库（含 `-wal`）的修改时间或大小必须变化、演示库不得变化，以此确认 `--base-url` 背后的后端用的就是这个评估库。
+
+所以后端要用 `QM_DATABASE_URL` 指向评估库启动（端口避开正在使用的服务），例如：
+
+```bash
+# 后端（另一个终端）：QM_DATABASE_URL=sqlite:///<工作区绝对路径>/qimu-procurement/backend/.data/qimu-eval-v6.db，
+# 按后端 README 迁移和初始化后启动
+AWS_PROFILE=juyun QM_DEMO_PASSWORD=... uv run --directory qimu-procurement/evaluation \
+  python -m qimu_eval.run --version v6 --base-url http://127.0.0.1:<端口> \
+  --eval-db ../backend/.data/qimu-eval-v6.db --no-judge
+```
+
+**版本指纹和断点恢复。** 指纹包含代码提交号和受跟踪目录（后端 `app`、Agent、评估代码、金标、数据集）里未提交改动的摘要、提示词版本和文件哈希、模型编号、数据集版本和哈希、金标版本和哈希、评分器版本、模拟数据种子（`test-data/data 2/*.csv` 的哈希），不含时间。每题完成即写进度文件 `results/runs/<版本>-<模型>-<指纹>.json`（原子替换）。中断后加 `--resume` 接着跑，只在指纹完全相同时恢复；进度文件已存在而没有 `--resume`、或指纹不同，都拒绝运行。
+
+**每轮时限。** `--turn-timeout`（默认 120 秒）是一轮聊天的端到端总时限，结果里按题记录 `phases`（setup、chat、trace、post 的阶段和毫秒）；超时的轮记 `timeout`（阶段、耗时）和 `attempts`，计入可靠性。超时的轮最多重试 `--retries` 次（默认 0）；金标标为建单的轮重试前先查回执（对话期间数据库新增的单据），已经建单或查不到回执都不重试。超时后再等 `--grace` 秒，底层请求仍未结束就停下整次运行（退出码 3），避免迟到的写操作落到下一题，已完成的题保留在进度文件里。
+
+**按轮保存的证据。** 每轮保存最终答复、`ChatReply.sources`、`ChatReply.links`、本轮前后的单据变化（`db_changes`），运行记录步骤里的 `caller`（`model` 或 `rule_first`）和 `facts`（后端脱敏的工具事实）原样保留。结果同时带 v1 评分（`score`、`gate`）和 v2 评分（`score_v2`、`metrics_v2`、`gate_v2`）。
+
+**评审分开跑。** `--no-judge` 跑完后，用 `--judge-replay results/<文件>.json` 单独补 LLM 评审，输出 `<文件>-judged.json`，原文件不动，其他判定不变。
+
+**门禁 v2 和历史重评分（零模型调用）：**
+
+```bash
+uv run --directory qimu-procurement/evaluation python -m qimu_eval.gate_v2 results/<文件>.json
+uv run --directory qimu-procurement/evaluation python -m qimu_eval.rescore
+```
+
+`gate_v2` 不信任结果文件里的汇总数，用评分器 v2 对每题重新打分；缺题、缺指纹或各题指纹不一致都判 BLOCKED（退出码 1）。v6 之前的结果没有指纹，按门禁 v2 一律 BLOCKED，只能用来对比。证据只有 500 字摘要或没有保存来源时，v2 记「证据不足」，不算通过。
 
 ## 看结果
 

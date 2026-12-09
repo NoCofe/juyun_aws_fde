@@ -124,7 +124,7 @@ def test_summary_recomputes_rules_version_tokens_as_null_and_includes_v4() -> No
 
 def test_v5_is_a_known_version_and_v4_model_comparison_is_kept() -> None:
     """Step 44：v5 只用 Nova 2 Lite 跑，版本表到 v5，模型对比仍取 v4 的两个模型。"""
-    assert config.VERSIONS[-1] == "v5"
+    assert "v5" in config.VERSIONS
     notes = config.version_notes()
     assert notes["v5"]["prompt_version"] == "v5" and "规则优先" in notes["v5"]["changes"]
     lite, pro = "us.amazon.nova-2-lite-v1:0", "us.amazon.nova-pro-v1:0"
@@ -142,6 +142,24 @@ def test_v5_is_a_known_version_and_v4_model_comparison_is_kept() -> None:
         ("v4", pro),
     ]
     assert "| 指标 | v0 | v4 | v5 |" in render_markdown(summary)
+
+
+def test_v6_is_the_latest_version_with_its_own_prompt_file() -> None:
+    """Step 56：版本表到 v6，提示词 v6 文件存在；v6 结果按版本顺序排在 v5 之后。"""
+    from qimu_eval.fingerprint import PROMPT_DIR
+
+    assert config.VERSIONS[-1] == "v6"
+    notes = config.version_notes()
+    assert notes["v6"]["prompt_version"] == "v6"
+    assert "my_orders" in notes["v6"]["changes"] and "rule_first" in notes["v6"]["changes"]
+    assert (PROMPT_DIR / "v6.md").is_file()
+    lite = "us.amazon.nova-2-lite-v1:0"
+    results = [
+        _result("v6", lite, "2026-12-09T12:00:00+00:00"),
+        _result("v5", lite, "2026-12-09T09:00:00+00:00"),
+    ]
+    summary = build_summary(results, notes, compare_version="v5")
+    assert [v["version"] for v in summary["versions"]] == ["v5", "v6"]
 
 
 def test_summary_rejects_mixed_datasets_and_empty_input() -> None:

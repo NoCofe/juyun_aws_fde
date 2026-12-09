@@ -13,7 +13,7 @@ CONFIG_DIR = EVAL_ROOT / "config"
 RESULTS_DIR = EVAL_ROOT / "results"
 PRIMARY_MODEL = "us.amazon.nova-2-lite-v1:0"
 COMPARISON_MODEL = "us.amazon.nova-pro-v1:0"
-VERSIONS = ("v0", "v1", "v2", "v3", "v4", "v5")
+VERSIONS = ("v0", "v1", "v2", "v3", "v4", "v5", "v6")
 
 
 def _load(name: str, directory: Path = CONFIG_DIR) -> dict[str, Any]:

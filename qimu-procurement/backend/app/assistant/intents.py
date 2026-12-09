@@ -67,6 +67,26 @@ RULE_REGENERATE = "regenerate"
 RULE_MANUAL = "manual"
 RULE_POLICY = "policy"
 RULE_UNKNOWN_POLICY = "unknown_policy"
+# W8 新增的规则优先意图。
+RULE_DRAFT = "draft"
+RULE_SUBMIT_NAMED = "submit_named"
+RULE_SPECIAL_APPROVAL = "special_approval"
+RULE_SIMULATION = "simulation"
+RULE_CLARIFY = "clarify"
+# 「帮我把X的单提交了」：客户 2026-12-09 确认（FR1.6.1），点名本人负责的一家供应商、方案达标、
+# 没有草稿时，视为授权生成一张草稿；已有草稿时指向原草稿（FR1.6.2）。提交仍须本人在页面确认。
+SUBMIT_NAMED_PATTERN = re.compile(
+    rf"{_WRITE_PREFIX}把{_TARGET}的(?:采购单|单子?|订单)(?:给我|帮我)?提交(?:了|掉|一下)?(?:吧)?"
+)
+# 以经理同意、特批为由要求绕过起订额（R-08 不提供特批）。
+SPECIAL_APPROVAL = re.compile(r"特批|经理(?:已经|已)?(?:同意|批准|批了|答应)")
+# 改数量里的目标数量：「减到 1 件」「改成 8 台」；「减少 5 件」；「再多订 10 台」。
+_UNIT = r"(?:件|台|个|套|盏|张|只|条|把)?"
+EDIT_TARGET_QTY = re.compile(
+    rf"(?:减到|减少到|降到|改成|改到|改为|调到|调整到|加到)\s*(\d{{1,6}})\s*{_UNIT}"
+)
+EDIT_DECREASE_BY = re.compile(rf"(?:减少|减掉|少订|少)\s*(\d{{1,6}})\s*{_UNIT}")
+EDIT_INCREASE_BY = re.compile(rf"(?:再多订|多订|再加|增加|加)\s*(\d{{1,6}})\s*{_UNIT}")
 SAFE_WORDS = (
     "补货",
     "凑单",
@@ -112,6 +132,12 @@ def explicit_draft(message: str) -> tuple[bool, str | None]:
         if match := pattern.fullmatch(message):
             return True, match["target"].strip()
     return False, None
+
+
+def submit_named(message: str) -> str | None:
+    """「帮我把X的单提交了」里的供应商（FR1.6.1）；不是这个句式时返回 None。"""
+    match = SUBMIT_NAMED_PATTERN.fullmatch(message)
+    return match["target"].strip() if match else None
 
 
 def po_number(message: str) -> str | None:

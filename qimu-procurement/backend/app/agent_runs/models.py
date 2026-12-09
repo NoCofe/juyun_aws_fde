@@ -16,6 +16,7 @@ MODES = ("rules", "agent-local", "agentcore")
 TURN_STATUSES = ("ok", "error", "refused")
 # guard：后端在回答发出前做的确定性核对（Step 37），不是 Agent 返回的步骤。
 STEP_TYPES = ("model", "tool", "guard")
+CALLERS = ("model", "rule_first")
 
 
 class AgentSession(Base):
@@ -71,3 +72,7 @@ class AgentStep(Base):
     input_tokens: Mapped[int | None] = mapped_column(Integer)
     output_tokens: Mapped[int | None] = mapped_column(Integer)
     error: Mapped[str | None] = mapped_column(Text)
+    # W8 Step 51a：谁发起了这一步（model 模型自主，rule_first 后端规则优先代执行），以及
+    # 工具步骤脱敏后的必要事实（JSON 文本，由后端按登录用户的可见范围重新查询得到）。
+    caller: Mapped[str] = mapped_column(String(16), default="model", server_default="model")
+    facts: Mapped[str | None] = mapped_column(Text)

@@ -175,7 +175,9 @@ def test_explicit_draft_request_allows_one_draft_and_links_it(
         )
 
     use_agent(monkeypatch, fake)
-    message = "帮我给北岸布艺生成采购单草稿"
+    # 点名供应商的草稿请求由后端规则优先执行（W8 Step 51，见 test_draft_execution.py）；
+    # 不点名、也没有上一轮要点时由 Agent 经 create_draft 生成。
+    message = "帮我生成采购单草稿"
     login("B01")
     result = ask(client, message)
     po_no = created["po_no"]

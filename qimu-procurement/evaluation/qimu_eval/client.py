@@ -51,6 +51,11 @@ class BackendClient:
             self._tokens[user] = result.json()["token"]
         return self._tokens[user]
 
+    def login_probe(self, user: str = ADMIN) -> None:
+        """总是重新登录一次（不用缓存），供评估库写入探针使用；登录会在后端写一行会话。"""
+        self._tokens.pop(user, None)
+        self._token(user)
+
     def send(self, method: str, path: str, user: str, payload: Any = None) -> Response:
         headers = {"Authorization": f"Bearer {self._token(user)}"}
         kwargs: dict[str, Any] = {"headers": headers}

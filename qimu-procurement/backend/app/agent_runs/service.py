@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import uuid
 from collections.abc import Sequence
@@ -23,6 +24,7 @@ from app.identity.models import AppUser
 from app.identity.service import AppUserView
 
 SUMMARY_LIMIT = 500
+FACTS_LIMIT = 16000
 HISTORY_TURNS = 10
 PAGE_SIZE = 50
 _TOKEN = re.compile(r"qm_mcp_v1\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?")
@@ -69,6 +71,26 @@ def scrub(text: str | None, secret: str | None = None) -> str:
     return redact(text, secret)[:SUMMARY_LIMIT]
 
 
+def _facts_text(facts: dict[str, Any] | None, secret: str | None) -> str | None:
+    """工具事实存成 JSON 文本；超长时只留工具名并标明已截断，任何情况下都去掉令牌。"""
+    if facts is None:
+        return None
+    text = redact(json.dumps(facts, ensure_ascii=False, default=str), secret)
+    if len(text) > FACTS_LIMIT:
+        text = json.dumps({"tool": facts.get("tool"), "truncated": True}, ensure_ascii=False)
+    return text
+
+
+def _facts_object(raw: str | None) -> dict[str, Any] | None:
+    if not raw:
+        return None
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
 def find_own_session(db: Session, user: AppUserView, session_id: str | None) -> AgentSession | None:
     """续接本人会话；编号不存在时返回 None（开新会话），属于别人时按不存在处理（404）。"""
     if session_id is None:
@@ -101,6 +123,24 @@ def history(db: Session, session: AgentSession | None) -> list[dict[str, str]]:
         messages.append({"role": "user", "content": turn.user_message})
         messages.append({"role": "assistant", "content": content})
     return messages
+
+
+def last_entities(db: Session, session: AgentSession | None) -> TurnEntities:
+    """上一轮（不含出错的轮次）工具结果里的关键实体，含该轮生成的草稿单号。"""
+    if session is None:
+        return TurnEntities()
+    turn = db.scalars(
+        select(AgentTurn)
+        .where(AgentTurn.session_id == session.session_id, AgentTurn.status != "error")
+        .order_by(AgentTurn.turn_no.desc())
+        .limit(1)
+    ).first()
+    if turn is None:
+        return TurnEntities()
+    entities = TurnEntities.from_json(turn.tool_entities)
+    if turn.po_no and turn.po_no not in entities.po_nos:
+        entities.po_nos.insert(0, turn.po_no)
+    return entities
 
 
 def session_order_numbers(db: Session, session: AgentSession | None) -> set[str]:
@@ -185,6 +225,8 @@ def record_turn(
             input_tokens=step.input_tokens,
             output_tokens=step.output_tokens,
             error=scrub(step.error, secret) if step.error else None,
+            caller=step.caller,
+            facts=_facts_text(step.facts, secret),
         )
         for seq, step in enumerate(record.steps, start=1)
     )
@@ -301,6 +343,8 @@ def session_detail(db: Session, session: AgentSession) -> dict[str, Any]:
                         "input_tokens": step.input_tokens,
                         "output_tokens": step.output_tokens,
                         "error": step.error,
+                        "caller": step.caller or "model",
+                        "facts": _facts_object(step.facts),
                     }
                     for step in by_turn.get(turn.turn_id, [])
                 ],

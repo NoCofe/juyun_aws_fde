@@ -33,10 +33,11 @@ from starlette.types import Message, Receive, Scope, Send
 from app.assistant.policy import POLICIES
 from app.core.errors import AppError, error_response
 from app.db.session import get_session
-from app.engine.types import APPROVAL_THRESHOLD_CNY
 from app.identity.service import AppUserView
 from app.knowledge import KnowledgeSource, answer_knowledge
 from app.mcp_gateway import auth
+from app.mcp_gateway.overview import today_overview
+from app.mcp_gateway.receipts import needs_approval, replaced_draft
 from app.mcp_gateway.suppliers import resolve_supplier_id
 from app.purchase import service as purchase
 
@@ -178,6 +179,17 @@ def _my_orders(db: Session, user: AppUserView) -> dict[str, Any]:
                 "check_date": item["check_date"],
                 "current_total_cny": item["current_total_cny"],
                 "decision_amount_cny": item["decision_amount_cny"],
+                # 审批去向直接取业务判定：判定金额超过 50,000 元才需要经理审批（R-10）。
+                "needs_approval": needs_approval(item["decision_amount_cny"]),
+                "max_reducible_cny": item["max_reducible_cny"],
+                "lines": (
+                    [
+                        {key: line[key] for key in ("sku", "product_name", "line_type", "qty")}
+                        for line in item["lines"]
+                    ]
+                    if item["status"] == "DRAFT"
+                    else []
+                ),
                 "rejection_reason": item["rejection_reason"],
                 "void_reason": item["void_reason"],
                 "lines_not_in_wms": item["lines_not_in_wms"],
@@ -221,7 +233,8 @@ def _draft(db: Session, user: AppUserView, supplier_id: str) -> dict[str, Any]:
         "total_cny": view["current_total_cny"],
         "decision_amount_cny": view["decision_amount_cny"],
         "moa": view["moa"],
-        "needs_approval": order.decision_amount_cny > APPROVAL_THRESHOLD_CNY,
+        "needs_approval": needs_approval(order.decision_amount_cny),
+        "voided_po_no": replaced_draft(db, order),
         "confirm_url": f"/orders/{order.po_no}",
         "note": _DRAFT_NOTE,
     }
@@ -330,8 +343,12 @@ def build_server(hosts: list[str], origins: list[str]) -> FastMCP:
 
     @server.tool(annotations=_READ_ONLY)
     async def replenishment_overview(ctx: Context[Any, Any, Any]) -> dict[str, Any]:
-        """列出登录采购员自己负责的补货、未补原因、检查日与同步时间。"""
-        return await run_in_threadpool(_business_read, ctx, purchase.get_overview)
+        """列出登录采购员自己负责的今日补货、未补原因、检查日与同步时间。
+
+        ``supplier_status`` 逐家给出今天是否建议补货、原因，以及关联采购单的单号、状态和
+        未录入 WMS 的行数（不含历史金额）；``wms_reminders`` 是还有行未录入 WMS 的单。
+        """
+        return await run_in_threadpool(_business_read, ctx, today_overview)
 
     @server.tool(annotations=_READ_ONLY)
     async def replenishment_plan(

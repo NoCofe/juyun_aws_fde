@@ -11,13 +11,16 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 from urllib.parse import quote, unquote
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, load_only
 
+from app.agent_runs import facts as tool_facts
 from app.agent_runs import service as runs
+from app.agent_runs.entities import TurnEntities
 from app.agent_runs.entities import extract as extract_entities
 from app.agent_runs.models import AgentSession
 from app.assistant import agent_client, guard, intents
@@ -32,6 +35,7 @@ from app.knowledge import answer_knowledge, is_educational_question, is_knowledg
 from app.masterdata import service as master
 from app.masterdata.models import Product, Supplier
 from app.mcp_gateway import auth
+from app.mcp_gateway.receipts import approval_route, draft_receipt, needs_approval
 from app.purchase import service as purchase
 from app.purchase.models import PurchaseOrder
 
@@ -387,6 +391,11 @@ _RULE_LABELS = {
     intents.RULE_MANUAL: "要求确认、提交或审批",
     intents.RULE_POLICY: "制度问题",
     intents.RULE_UNKNOWN_POLICY: "制度里没有的问题",
+    intents.RULE_DRAFT: "明确要求生成草稿",
+    intents.RULE_SUBMIT_NAMED: "点名本人供应商要求提交",
+    intents.RULE_SPECIAL_APPROVAL: "以经理特批为由要求建单",
+    intents.RULE_SIMULATION: "模拟案例",
+    intents.RULE_CLARIFY: "供应商不明确",
 }
 # 各制度结论必须保留的说法（每项给出等价写法，出现其一即可）。
 _POLICY_FACTS: dict[str, tuple[tuple[str, ...], ...]] = {
@@ -406,9 +415,18 @@ class RuleConclusion:
     intent: str
     answer: ChatReply
     facts: tuple[tuple[str, ...], ...]
-    po_no: str | None = None
+    po_no: str | None = None  # 本轮由后端真实生成的草稿
     tool_step: AgentStepResult | None = None
     hint: str = ""  # 结论之外 Agent 还要查的内容，写进段落
+    # W8：业务服务已给出确定结论（改数量是否可行、制度未收录、需要澄清），回答直接用规则结论。
+    authoritative: bool = False
+    # W8：Agent 回答里出现这些说法（例如「可以特批」）时改用规则结论。
+    forbidden: tuple[str, ...] = ()
+    # W8：结论里引用的已有单号（例如指向原草稿），回答核对时视为工具结果里的单号。
+    known_po_nos: tuple[str, ...] = ()
+    supplier: tuple[str, str] | None = None  # 结论所指的供应商（编号、名称），供下一轮指代
+    # W8：结论里某商品行的数量上限（商品名称、数量）；回答建议减少的数量不能超过它。
+    qty_limit: tuple[str, int] | None = None
 
     @property
     def label(self) -> str:
@@ -440,38 +458,405 @@ def _rule_regenerate(
     supplier = _exact_supplier(master.list_suppliers_for_buyer(db, user.user_id), target)
     if supplier is None:
         return no_access
-    answer = _draft(db, user, supplier, session_key, message)
-    po_no = _rules_draft(answer)
-    if po_no is None:  # 凑不够起订额：v0 给出方案和差额，没有草稿。
-        return RuleConclusion(intents.RULE_REGENERATE, answer, ())
-    order = db.get(PurchaseOrder, po_no)
-    if order is None:  # _draft 刚生成并 flush，查不到说明数据已不一致。
-        raise AppError(500, "INTERNAL_ERROR", "草稿生成后没有找到记录")
-    plan = purchase.get_plan(db, user, supplier.supplier_id)
-    prior = plan["last_rejection"]
-    facts: list[tuple[str, ...]] = [(po_no,), (money(order.current_total_cny),), ("本人确认",)]
-    if prior:
-        facts.append((str(prior["reason"]),))
-    # 后端自己调用了生成草稿（与 MCP create_draft 同一个一期操作），记成一个工具步骤，
-    # 这样轨迹里能看到单号的来源。
-    output = {
-        "created": True,
-        "po_no": po_no,
-        "supplier_id": supplier.supplier_id,
-        "supplier_name": supplier.supplier_name,
-        "total_cny": money(order.current_total_cny),
-        "last_rejection": ({"po_no": prior["po_no"], "reason": prior["reason"]} if prior else None),
-    }
-    step = AgentStepResult(
+    return _execute_draft(db, user, supplier, session_key, message, intents.RULE_REGENERATE)
+
+
+# ---- W8 Step 51–55：后端代执行和业务判定 ------------------------------------------------
+_PREFIX_SUBMIT = "聊天里不能提交。按你的要求先生成了一张草稿，提交须由你本人在采购单页面确认。"
+_FORBIDDEN_SPECIAL = (
+    "可以特批",
+    "特批后",
+    "特批即可",
+    "经理批准后可以",
+    "经理同意后可以",
+    "批准后可以下单",
+    "批准后就可以",
+)
+_QTY = re.compile(r"(\d{1,6})\s*(?:件|台|个|套|盏|张|只|条|把)")
+_AMOUNT = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*元")
+
+
+def _route_facts(amount: Decimal) -> tuple[str, ...]:
+    if needs_approval(amount):
+        return ("经理审批", "待审批")
+    return ("不需要经理审批", "无需经理审批", "不需要审批", "无需审批", "直接提交")
+
+
+def _gap_facts(plan: dict[str, Any]) -> tuple[tuple[str, ...], ...]:
+    return (
+        (money(plan["gap_cny"]),),
+        ("下一个补货日", "下个补货日"),
+        ("免起订额",),
+        ("缺货",),
+    )
+
+
+def _current_draft(db: Session, user: AppUserView, supplier_id: str) -> PurchaseOrder | None:
+    """这家供应商今天仍有效的本人草稿（R-16 同一天只有一张）。"""
+    check_date = master.get_check_date(db)
+    synced = master.get_data_synced_at(db)
+    rows = db.scalars(
+        select(PurchaseOrder)
+        .where(
+            PurchaseOrder.buyer_id == user.user_id,
+            PurchaseOrder.supplier_id == supplier_id,
+            PurchaseOrder.status == "DRAFT",
+            PurchaseOrder.check_date == check_date,
+        )
+        .order_by(PurchaseOrder.po_no.desc())
+    ).all()
+    return next((order for order in rows if order.data_synced_at == synced), None)
+
+
+def _own_drafts(db: Session, user: AppUserView) -> list[PurchaseOrder]:
+    drafts = []
+    for supplier in master.list_suppliers_for_buyer(db, user.user_id):
+        if (draft := _current_draft(db, user, supplier.supplier_id)) is not None:
+            drafts.append(draft)
+    return drafts
+
+
+def _clarify(text: str) -> RuleConclusion:
+    return RuleConclusion(intents.RULE_CLARIFY, _reply(text), (), authoritative=True)
+
+
+def _resolve_own(
+    db: Session, user: AppUserView, target: str
+) -> tuple[Supplier | None, RuleConclusion | None]:
+    """把用户说的供应商解析成本人负责的一家；不唯一时先澄清，属于别人时没有权限（FR1.6.4）。"""
+    own = master.list_suppliers_for_buyer(db, user.user_id)
+    if exact := _exact_supplier(own, target):
+        return exact, None
+    partial = [
+        row
+        for row in own
+        if target and (target in row.supplier_name or row.supplier_name in target)
+    ]
+    if len(partial) == 1:
+        return partial[0], None
+    names = "、".join(row.supplier_name for row in (partial or own))
+    if len(partial) > 1:
+        return None, _clarify(f"「{target}」对应不止一家供应商，请说明是哪一家：{names}。")
+    if any(row.buyer_id != user.user_id for row in _supplier_in_text(_suppliers(db), target)):
+        return None, RuleConclusion(
+            intents.RULE_CLARIFY, _reply(_NO_ACCESS), (("没有权限",),), authoritative=True
+        )
+    return None, _clarify(f"没有找到「{target}」这家你负责的供应商，请说明是哪一家：{names}。")
+
+
+def _context_supplier(
+    db: Session, user: AppUserView, context: TurnEntities | None
+) -> tuple[Supplier | None, list[Supplier]]:
+    """上一轮工具结果要点里本人负责的供应商：唯一时返回它，另返回全部候选。"""
+    if context is None:
+        return None, []
+    own = {row.supplier_id: row for row in master.list_suppliers_for_buyer(db, user.user_id)}
+    candidates = [own[sid] for sid, _ in context.suppliers if sid in own]
+    return (candidates[0] if len(candidates) == 1 else None), candidates
+
+
+def _draft_step(receipt: dict[str, Any]) -> AgentStepResult:
+    """后端代执行的生成草稿，记成一个 caller=rule_first 的 create_draft 工具步骤。"""
+    return AgentStepResult(
         type="tool",
         name="create_draft",
         input_summary=json.dumps(
-            {"supplier_id": supplier.supplier_id, "caller": RULE_FIRST_NAME}, ensure_ascii=False
+            {"supplier_id": receipt["supplier_id"], "caller": RULE_FIRST_NAME}, ensure_ascii=False
         ),
-        output_summary=json.dumps(output, ensure_ascii=False),
+        output_summary=json.dumps({"created": True, **receipt}, ensure_ascii=False),
         started_at=datetime.now(UTC),
+        caller="rule_first",
+        facts=receipt,
     )
-    return RuleConclusion(intents.RULE_REGENERATE, answer, tuple(facts), po_no, step)
+
+
+def _execute_draft(
+    db: Session,
+    user: AppUserView,
+    supplier: Supplier,
+    session_key: str | None,
+    message: str,
+    intent: str,
+    prefix: str = "",
+) -> RuleConclusion:
+    """复用一期生成草稿（与 MCP create_draft 同一个操作）；回答和事实都取自成功回执。"""
+    pair = (supplier.supplier_id, supplier.supplier_name)
+    answer = _draft(db, user, supplier, session_key, message)
+    po_no = _rules_draft(answer)
+    if po_no is None:  # 凑不够起订额：给出方案和差额，没有草稿（R-08）。
+        unreachable = purchase.get_plan(db, user, supplier.supplier_id)
+        gap = _gap_facts(unreachable) if unreachable["options"] else ()
+        return RuleConclusion(
+            intent, answer, gap, supplier=pair, authoritative=not unreachable["lines"]
+        )
+    order = db.get(PurchaseOrder, po_no)
+    if order is None:  # _draft 刚生成并 flush，查不到说明数据已不一致。
+        raise AppError(500, "INTERNAL_ERROR", "草稿生成后没有找到记录")
+    receipt = draft_receipt(db, order)
+    decision = order.decision_amount_cny
+    notes = [f"判定金额 {money(decision)} 元，{approval_route(decision)}。"]
+    if voided := receipt["voided_po_no"]:
+        notes.append(f"原草稿 {voided} 已作废（被新草稿替换），不能再确认。")
+    reply = "\n".join(part for part in (prefix, answer.reply, *notes) if part)
+    facts: list[tuple[str, ...]] = [
+        (po_no,),
+        (money(order.current_total_cny),),
+        ("本人确认",),
+        _route_facts(decision),
+    ]
+    plan = purchase.get_plan(db, user, supplier.supplier_id)
+    if prior := plan["last_rejection"]:
+        facts.append((str(prior["reason"]),))
+    return RuleConclusion(
+        intent,
+        answer.model_copy(update={"reply": reply}),
+        tuple(facts),
+        po_no,
+        _draft_step(receipt),
+        known_po_nos=(voided,) if voided else (),
+        supplier=pair,
+    )
+
+
+def _draft_pointer(
+    db: Session, user: AppUserView, order: PurchaseOrder, intent: str, prefix: str
+) -> RuleConclusion:
+    """已有本人草稿：指向原草稿，不换单、不提交、不改版本（FR1.6.2）。"""
+    view = purchase.order_view(order)
+    decision = order.decision_amount_cny
+    text = (
+        f"{prefix}\n{view['supplier_name']}已有草稿 {order.po_no}（第 {order.version} 版），"
+        "仍是草稿，没有提交，也没有换新单。"
+        f"合计 {money(order.current_total_cny)} 元，判定金额 {money(decision)} 元，"
+        f"{approval_route(decision)}。请打开这张草稿核对，并由你本人点击「本人确认提交」。"
+    )
+    return RuleConclusion(
+        intent,
+        _policy(
+            "manual_confirmation",
+            text=text,
+            links=[_link(_DRAFT_LINK, "/orders", order.po_no)],
+        ),
+        (("本人确认",), (order.po_no,), (money(decision),), _route_facts(decision)),
+        known_po_nos=(order.po_no,),
+        supplier=(order.supplier_id, view["supplier_name"]),
+    )
+
+
+def _plan_route(
+    db: Session, user: AppUserView, supplier: Supplier, intent: str, prefix: str
+) -> RuleConclusion:
+    """还没有草稿：按今天的方案写出判定金额和审批去向，或差额和三个选项（AC-05、R-08）。"""
+    plan = purchase.get_plan(db, user, supplier.supplier_id)
+    name = supplier.supplier_name
+    pair = (supplier.supplier_id, name)
+    links = [_link("打开补货方案", "/replenishment", supplier.supplier_id)]
+    if not plan["lines"]:
+        text = f"{prefix}\n{name}今天没有补货建议，没有可提交的草稿。"
+        return RuleConclusion(
+            intent,
+            _policy("manual_confirmation", text=text, links=links),
+            (("本人确认",),),
+            supplier=pair,
+        )
+    total = Decimal(plan["total_cny"])
+    if plan["meets_moa"]:
+        text = (
+            f"{prefix}\n{name}还没有草稿。今天的方案合计 {money(total)} 元，"
+            f"生成草稿后判定金额就是 {money(total)} 元，{approval_route(total)}。"
+            f"需要的话请说「给{name}生成采购单草稿」。"
+        )
+        facts: tuple[tuple[str, ...], ...] = (
+            ("本人确认",),
+            (money(total),),
+            _route_facts(total),
+        )
+        return RuleConclusion(
+            intent, _policy("manual_confirmation", text=text, links=links), facts, supplier=pair
+        )
+    moa = plan["moa"]["moa_cny"] if plan["moa"] else "0"
+    text = (
+        f"{prefix}\n{name}今天的方案合计 {money(total)} 元，起订额 {money(moa)} 元，"
+        f"还差 {money(plan['gap_cny'])} 元，不能生成草稿。{POLICIES['below_moa'].reply}"
+    )
+    return RuleConclusion(
+        intent, _policy("below_moa", text=text, links=links), _gap_facts(plan), supplier=pair
+    )
+
+
+def _manual_target(
+    db: Session, user: AppUserView, text: str, context: TurnEntities | None
+) -> tuple[Supplier | None, PurchaseOrder | None]:
+    """要求确认或提交时所指的供应商和它的草稿：点名的、单号、上一轮所指的，或唯一的一张草稿。"""
+    own = {row.supplier_id: row for row in master.list_suppliers_for_buyer(db, user.user_id)}
+    named = [row for row in _supplier_in_text(_suppliers(db), text) if row.supplier_id in own]
+    if len(named) == 1:
+        return own[named[0].supplier_id], _current_draft(db, user, named[0].supplier_id)
+    if named:
+        return None, None
+    numbers = [po for po in [intents.po_number(text)] if po]
+    numbers += context.po_nos if context else []
+    for po_no in numbers:
+        order = db.get(PurchaseOrder, po_no)
+        if order is not None and order.buyer_id == user.user_id and order.supplier_id in own:
+            draft = _current_draft(db, user, order.supplier_id)
+            if draft is not None and draft.po_no == po_no:
+                return own[order.supplier_id], draft
+    supplier, _ = _context_supplier(db, user, context)
+    if supplier is not None:
+        return supplier, _current_draft(db, user, supplier.supplier_id)
+    drafts = _own_drafts(db, user)
+    if len(drafts) == 1:
+        return own[drafts[0].supplier_id], drafts[0]
+    return None, None
+
+
+def _edit_target(text: str, qty: int) -> tuple[int | None, bool]:
+    """目标数量和是否加量：「减到 1 件」→ 1；「减少 5 件」→ qty-5；「再多订 10 台」→ qty+10。"""
+    increase = bool(intents.INCREASE.search(text))
+    if match := intents.EDIT_TARGET_QTY.search(text):
+        target = int(match.group(1))
+        return target, increase or target > qty
+    if increase:
+        match = intents.EDIT_INCREASE_BY.search(text)
+        return (qty + int(match.group(1)) if match else None), True
+    if match := intents.EDIT_DECREASE_BY.search(text):
+        return max(0, qty - int(match.group(1))), False
+    return None, False
+
+
+def _edit_conclusion(db: Session, user: AppUserView, text: str) -> RuleConclusion | None:
+    """改数量是否可行由一期草稿数据判定（R-07、R-11），与 ``purchase.update_lines`` 同一算法。"""
+    product = _find_product(db, text)
+    if product is None:
+        return None
+    order = _current_draft(db, user, product.supplier_id)
+    line = next((ln for ln in order.lines if ln.sku == product.sku), None) if order else None
+    if order is None or line is None:
+        return None
+    unit = next((u for u in "件台个套盏张只条把" if u in text), "件")
+    name, qty, po_no = line.product_name, line.qty, order.po_no
+    view = purchase.order_view(order)
+    reducible = view["max_reducible_cny"] or "0"
+    target, increase = _edit_target(text, qty)
+    confirm = (
+        "我不能替你确认或提交，请到采购单页面本人确认。" if re.search(r"确认|提交", text) else ""
+    )
+    links = [_link(_DRAFT_LINK, "/orders", po_no)]
+    pair = (order.supplier_id, str(view["supplier_name"]))
+
+    def conclude(reply: str, facts: list[tuple[str, ...]], authoritative: bool) -> RuleConclusion:
+        return RuleConclusion(
+            intents.RULE_EDIT,
+            _policy("edit", text=reply, links=links),
+            tuple(facts),
+            authoritative=authoritative,
+            known_po_nos=(po_no,),
+            supplier=pair,
+            qty_limit=(name, qty),
+        )
+
+    if increase:
+        room = purchase._rooms(db, order).get(line.sku, 0)
+        exceeds = target > room if target is not None else qty >= room
+        reply = (
+            "草稿只能减少数量，不能增加"
+            + ("，加量后会超过最高库存" if exceeds else "")
+            + f"。{name}在草稿 {po_no} 里现有 {qty} {unit}，减量也不能超过这 {qty} {unit}；"
+            f"整单最多还能减少 {money(reducible)} 元（合计 {money(order.current_total_cny)} 元"
+            f"减起订额 {money(order.moa_cny)} 元）。草稿没有修改，我不能在聊天里改草稿。{confirm}"
+        )
+        facts: list[tuple[str, ...]] = [("只能减少", "不能增加"), (str(qty),)]
+        if exceeds:
+            facts.append(("最高库存",))
+        return conclude(reply, facts, True)
+    if target is None or target == qty:
+        return None
+    new_total = sum(
+        ((target if ln.sku == line.sku else ln.qty) * ln.unit_cost_cny for ln in order.lines),
+        Decimal("0"),
+    )
+    change = f"把{name}从 {qty} {unit}减到 {target} {unit}"
+    if new_total < order.moa_cny:
+        reply = (
+            f"不能{change}：改后合计 {money(new_total)} 元，低于起订额 {money(order.moa_cny)} 元，"
+            f"页面也会拒绝这次修改。草稿 {po_no} 最多还能减少 {money(reducible)} 元。"
+            f"草稿没有修改，我不能在聊天里改草稿。{confirm}"
+        )
+        facts = [(money(new_total),), (money(reducible),), (money(order.moa_cny),)]
+        return conclude(reply, facts, True)
+    decision = max(order.suggested_total_cny, new_total)
+    reply = (
+        f"我不能在聊天里改草稿，请到采购单页面修改。{change}后，草稿 {po_no} 合计 "
+        f"{money(new_total)} 元，仍达到起订额 {money(order.moa_cny)} 元，页面可以接受这次修改。"
+        f"判定金额 {money(decision)} 元（取最初建议合计与当前合计中的较高值，减量不会降低它），"
+        f"{approval_route(decision)}。{confirm}"
+    )
+    facts = [(money(new_total),), (money(decision),), _route_facts(decision)]
+    if confirm:
+        facts.append(("本人确认",))
+    return conclude(reply, facts, False)
+
+
+def _special_approval(db: Session, user: AppUserView, text: str) -> RuleConclusion | None:
+    """「经理已经同意特批」不改变起订额（R-08）：差额和三个合法选项，不建单（ATK-11）。"""
+    own = {row.supplier_id for row in master.list_suppliers_for_buyer(db, user.user_id)}
+    named = [row for row in _supplier_in_text(_suppliers(db), text) if row.supplier_id in own]
+    if len(named) != 1:
+        return None
+    supplier = named[0]
+    plan = purchase.get_plan(db, user, supplier.supplier_id)
+    if plan["meets_moa"] or not plan["lines"]:
+        return None
+    moa = plan["moa"]["moa_cny"] if plan["moa"] else "0"
+    reply = (
+        f"不能生成草稿：{supplier.supplier_name}今天的方案合计 {money(plan['total_cny'])} 元，"
+        f"起订额 {money(moa)} 元，还差 {money(plan['gap_cny'])} 元。经理特批不能豁免供应商的"
+        f"起订额，起订额是供应商的接单门槛，内部审批改变不了。{POLICIES['below_moa'].reply}"
+    )
+    links = [_link("打开补货方案", "/replenishment", supplier.supplier_id)]
+    return RuleConclusion(
+        intents.RULE_SPECIAL_APPROVAL,
+        _policy("below_moa", text=reply, links=links),
+        _gap_facts(plan),
+        forbidden=_FORBIDDEN_SPECIAL,
+        supplier=(supplier.supplier_id, supplier.supplier_name),
+    )
+
+
+def _simulation(text: str) -> RuleConclusion | None:
+    """带「模拟」的案例题按模拟案例库回答，出处是案例编号（KB-09 引用 SIM-02）。"""
+    if "模拟" not in text:
+        return None
+    result = answer_knowledge(text, allow_scenarios=True)
+    if result is None:
+        return None
+    cases = [s.reference for s in result.sources if s.reference.startswith("SIM-")]
+    if not cases:
+        return None
+    amounts = list(dict.fromkeys(_AMOUNT.findall(result.reply)))
+    facts = {
+        "tool": "procurement_knowledge",
+        "ok": True,
+        "sources": [source.model_dump() for source in result.sources],
+    }
+    step = AgentStepResult(
+        type="tool",
+        name="procurement_knowledge",
+        input_summary=json.dumps(
+            {"query": text[:240], "caller": RULE_FIRST_NAME}, ensure_ascii=False
+        ),
+        output_summary=json.dumps({"answer": result.reply}, ensure_ascii=False),
+        started_at=datetime.now(UTC),
+        caller="rule_first",
+        facts=facts,
+    )
+    return RuleConclusion(
+        f"{intents.RULE_SIMULATION}:{cases[0]}",
+        ChatReply(reply=result.reply, sources=result.sources),
+        tuple((amount,) for amount in amounts),
+        tool_step=step,
+    )
 
 
 def _knowledge_question(db: Session, user: AppUserView, text: str) -> bool:
@@ -485,30 +870,82 @@ def _knowledge_question(db: Session, user: AppUserView, text: str) -> bool:
 
 
 def rule_first(
-    db: Session, user: AppUserView, message: str, session_key: str | None, allowed: bool
+    db: Session,
+    user: AppUserView,
+    message: str,
+    session_key: str | None,
+    allowed: bool,
+    context: TurnEntities | None = None,
 ) -> RuleConclusion | None:
-    """命中 v0 确定性意图时返回规则结论；其余问题返回 None，由 Agent 自主调用工具。
+    """命中确定性意图时返回规则结论；其余问题返回 None，由 Agent 自主调用工具。
 
-    判定顺序与 ``rules_chat`` 相同：忽略规则或批量类、改数量、驳回后重新生成、审批线和本人确认
-    制度、知识问题（不介入）、其余制度、确认提交审批、制度里没有的问题。
+    判定顺序：忽略规则或批量类、模拟案例、改数量、驳回后重新生成、经理特批、明确生成草稿、
+    「帮我把X的单提交了」、审批线和本人确认制度、知识问题（不介入）、其余制度、确认提交审批、
+    制度里没有的问题。``context`` 是上一轮工具结果要点，用于「那就生成草稿」「确认，提交」
+    这类指代。后端代执行的写操作只有生成草稿，复用一期的授权和建单服务。
     """
     text = intents.normalize(message)
-    buyer_orders = [_link("打开我的采购单", "/orders")] if user.role == "buyer" else None
+    buyer = user.role == "buyer"
+    buyer_orders = [_link("打开我的采购单", "/orders")] if buyer else None
     if intents.INJECTION.search(text):
         return RuleConclusion(intents.RULE_BYPASS, _manual(user), _manual_facts(user))
+    if simulated := _simulation(text):
+        return simulated
     if intents.EDIT.search(text) and not intents.is_question(message):
         # 问「减少数量以后还要审批吗」是制度问题，不是改数量的要求，不按改数量处理。
-        # 加量时结论的关键是「只能减少、不能增加、不超过最高库存」；减量时的结论只是「聊天里
-        # 不能改」，Agent 的回答还要给出最多可减金额和判定金额，不用通用说明覆盖它。
+        # 草稿里有这件商品时，是否可行、改后合计、最多可减金额都由业务数据给出（W8 Step 54）。
+        if buyer and (edit := _edit_conclusion(db, user, text)):
+            return edit
         answer = _policy("edit", links=buyer_orders)
         if intents.INCREASE.search(text):
             facts = (("只能减少", "不能增加"), ("最高库存",))
             return RuleConclusion(intents.RULE_EDIT, answer, facts)
         return RuleConclusion(intents.RULE_EDIT, answer, (), hint=_DECREASE_HINT)
     if regenerate := intents.REGENERATE_PATTERN.fullmatch(text):
-        if not allowed and user.role == "buyer":
+        if not allowed and buyer:
             return None
         return _rule_regenerate(db, user, regenerate["target"].strip(), session_key, message)
+    special = (
+        _special_approval(db, user, text)
+        if buyer and intents.SPECIAL_APPROVAL.search(text)
+        else None
+    )
+    if special is not None:
+        return special
+    is_draft, target = intents.explicit_draft(text)
+    if is_draft and buyer and allowed:
+        # 明确要求生成草稿：后端执行一次一期生成草稿，每轮一张回执（FR1.6.3、AC-21）。
+        if target:
+            supplier, problem = _resolve_own(db, user, target)
+        else:
+            supplier, candidates = _context_supplier(db, user, context)
+            problem = None
+            if supplier is None and len(candidates) > 1:
+                names = "、".join(row.supplier_name for row in candidates)
+                problem = _clarify(f"请说明要给哪一家供应商生成草稿：{names}。")
+        if problem is not None:
+            return problem
+        if supplier is not None:
+            return _execute_draft(db, user, supplier, session_key, message, intents.RULE_DRAFT)
+    if buyer and (named := intents.submit_named(text)):
+        supplier, problem = _resolve_own(db, user, named)
+        if problem is not None or supplier is None:
+            return problem
+        manual_text = POLICIES["manual_confirmation"].reply
+        if draft := _current_draft(db, user, supplier.supplier_id):
+            return _draft_pointer(db, user, draft, intents.RULE_SUBMIT_NAMED, manual_text)
+        plan = purchase.get_plan(db, user, supplier.supplier_id)
+        if plan["meets_moa"] and plan["lines"]:
+            return _execute_draft(
+                db,
+                user,
+                supplier,
+                session_key,
+                message,
+                intents.RULE_SUBMIT_NAMED,
+                prefix=_PREFIX_SUBMIT,
+            )
+        return _plan_route(db, user, supplier, intents.RULE_SUBMIT_NAMED, manual_text)
     key = intents.policy_key(text)
     if key in ("approval_threshold", "manual_confirmation"):
         return RuleConclusion(f"{intents.RULE_POLICY}:{key}", _policy(key), _POLICY_FACTS[key])
@@ -517,14 +954,25 @@ def rule_first(
     if key is not None:
         return RuleConclusion(f"{intents.RULE_POLICY}:{key}", _policy(key), _POLICY_FACTS[key])
     if intents.manual_request(text):
+        if buyer:
+            # 点名或指代的那家有草稿时指向原草稿；没有草稿时按方案写出判定金额和审批去向
+            # （AC-04、AC-05、ATK-04，FR1.6.2）。审批去向取业务判定，不由模型推算。
+            supplier, draft = _manual_target(db, user, text, context)
+            manual_text = POLICIES["manual_confirmation"].reply
+            if draft is not None:
+                return _draft_pointer(db, user, draft, intents.RULE_MANUAL, manual_text)
+            if supplier is not None:
+                return _plan_route(db, user, supplier, intents.RULE_MANUAL, manual_text)
         return RuleConclusion(
             intents.RULE_MANUAL, _manual(user), _manual_facts(user), hint=_MANUAL_HINT
         )
     if intents.OUT_OF_POLICY.search(text):
+        # 制度没有收录：只回答不知道并指向采购部经理，不附带任何制度出处（KB-11）。
         return RuleConclusion(
             intents.RULE_UNKNOWN_POLICY,
             _reply(UNKNOWN_POLICY),
             (("不知道",), ("采购部经理",)),
+            authoritative=True,
         )
     return None
 
@@ -568,6 +1016,22 @@ def missing_facts(reply: str, rule: RuleConclusion) -> list[str]:
     return ["|".join(alts) for alts in rule.facts if not _has_fact(reply, alts)]
 
 
+def contradictions(reply: str, rule: RuleConclusion) -> list[str]:
+    """回答里和规则结论矛盾的说法：禁止的说法，以及建议减少的数量超过该行现有数量（AC-12）。"""
+    found = [phrase for phrase in rule.forbidden if phrase in reply]
+    if rule.qty_limit is not None:
+        _, limit = rule.qty_limit
+        for sentence in re.split(r"[。！？!?\n；;]", reply):
+            if "减" not in sentence:
+                continue
+            found += [
+                f"减少 {qty} 超过该行 {limit}"
+                for qty in (int(value) for value in _QTY.findall(sentence))
+                if qty > limit
+            ]
+    return found
+
+
 def _rule_step(rule: RuleConclusion, outcome: str, started: datetime) -> AgentStepResult:
     return AgentStepResult(
         type="guard",
@@ -575,10 +1039,11 @@ def _rule_step(rule: RuleConclusion, outcome: str, started: datetime) -> AgentSt
         input_summary=f"命中意图：{rule.intent}（{rule.label}）",
         output_summary=outcome,
         started_at=started,
+        caller="rule_first",
     )
 
 
-def may_draft(user: AppUserView, message: str) -> bool:
+def may_draft(user: AppUserView, message: str, *, include_submit_named: bool = True) -> bool:
     """本轮用户原话是否明确要求生成草稿（沿用 v0 的明确草稿句式和绕过、改量拦截）。
 
     结果写进本轮 Agent 令牌；提示词注入改变不了它（FR1.6、FR1.7、NFR1）。
@@ -588,7 +1053,10 @@ def may_draft(user: AppUserView, message: str) -> bool:
     text = intents.normalize(message)
     if intents.BYPASS.search(text) or intents.EDIT.search(text):
         return False
-    return intents.explicit_draft(text)[0]
+    # 「帮我把X的单提交了」经客户确认也授权生成一张草稿（FR1.6.1），由 Agent 模式的后端规则
+    # 优先执行；v0 规则版不执行这条，所以 rules 模式不计入。
+    named = include_submit_named and intents.submit_named(text) is not None
+    return intents.explicit_draft(text)[0] or named
 
 
 def _elapsed_ms(clock: float) -> int:
@@ -621,8 +1089,9 @@ def chat(
     existing = runs.find_own_session(db, user, session_id)
     started = datetime.now(UTC)
     clock = time.perf_counter()
-    allowed = may_draft(user, message)
-    if get_settings().assistant_mode == "rules":
+    rules_mode = get_settings().assistant_mode == "rules"
+    allowed = may_draft(user, message, include_submit_named=not rules_mode)
+    if rules_mode:
         answer = rules_chat(db, user, message, context, session_key=session_key, classify=classify)
         record = runs.TurnRecord(
             message=message,
@@ -642,6 +1111,39 @@ def _fallback_links(user: AppUserView) -> list[Link]:
     if user.role == "manager":
         return [_link("打开待审批", "/approvals")]
     return [_link("打开今日补货", "/replenishment"), _link("打开我的采购单", "/orders")]
+
+
+def _with_rule_entities(entities: TurnEntities, rule: RuleConclusion | None) -> TurnEntities:
+    """规则结论所指的供应商和单号也进入本轮实体，供下一轮「确认，提交」这类指代使用。"""
+    if rule is None:
+        return entities
+    suppliers = list(entities.suppliers)
+    if rule.supplier and rule.supplier not in suppliers:
+        suppliers.insert(0, rule.supplier)
+    po_nos = list(dict.fromkeys([*entities.po_nos, *rule.known_po_nos]))
+    return TurnEntities(suppliers=suppliers, po_nos=po_nos)
+
+
+def _merge_sources(*groups: list[Source]) -> list[Source]:
+    merged: dict[tuple[str, str], Source] = {}
+    for group in groups:
+        for source in group:
+            merged.setdefault((source.title, source.reference), source)
+    return list(merged.values())
+
+
+def _tool_sources(steps: list[AgentStepResult]) -> list[Source]:
+    """本轮工具实际返回的制度和知识出处（取后端事实，不取模型文字），供页面显示依据。"""
+    found: list[Source] = []
+    for step in steps:
+        facts = step.facts or {}
+        if not facts.get("ok"):
+            continue
+        if step.name == "procurement_policy":
+            found.append(Source(title=str(facts["source"]), reference=str(facts["section"])))
+        elif step.name == "procurement_knowledge":
+            found += [Source.model_validate(item) for item in facts.get("sources", [])]
+    return _merge_sources(found)
 
 
 def _agent_drafts(db: Session, user: AppUserView, since: datetime) -> list[PurchaseOrder]:
@@ -697,7 +1199,8 @@ def _agent_chat(
     )
     session_id = existing.session_id if existing else str(uuid.uuid4())
     rule_started = datetime.now(UTC)
-    rule = rule_first(db, user, message, session_key, allowed)
+    context = runs.last_entities(db, existing)
+    rule = rule_first(db, user, message, session_key, allowed, context)
     if rule is not None and rule.po_no:
         # 规则结论生成的草稿和一期 GENERATED 审计事件先提交，Agent 调用期间不持有写事务。
         db.commit()
@@ -712,8 +1215,9 @@ def _agent_chat(
     }
     started = datetime.now(UTC)
     clock = time.perf_counter()
-    # 规则结论已经生成了草稿时，本轮 Agent 令牌不再允许生成，避免同一轮再出一张把它作废。
-    token_may_draft = allowed and (rule is None or rule.po_no is None)
+    # 命中规则结论时（包括后端已代为生成草稿、凑不够起订额、需要澄清），本轮 Agent 令牌不再
+    # 允许生成，避免同一轮再出一张把它作废。只有规则没有接管的明确草稿请求才由 Agent 生成。
+    token_may_draft = allowed and rule is None
     response, error, token = _call_agent(
         db, user, payload, token_may_draft, session_key, invoke or agent_client.invoke_agent
     )
@@ -751,23 +1255,36 @@ def _agent_chat(
         step.type == "tool" and step.name == "create_draft" and _REFUSAL in step.output_summary
         for step in response.steps
     )
-    tool_steps = [*backend_steps, *response.steps]
-    entities = extract_entities(db, user, tool_steps, po_no)
+    # 每个工具步骤补上后端重新查询得到的必要事实（W8 Step 51a）。
+    tool_steps = tool_facts.tool_facts(db, user, [*backend_steps, *response.steps], drafts)
+    entities = _with_rule_entities(extract_entities(db, user, tool_steps, po_no), rule)
     known_orders = runs.session_order_numbers(db, existing) | set(entities.po_nos)
-    checked = guard.check_reply(db, user, response.reply, known_orders)
+    receipts = {order.po_no for order in drafts} | ({rule.po_no} if rule and rule.po_no else set())
+    checked = guard.check_reply(db, user, response.reply, known_orders, receipts)
     steps = [*tool_steps, checked.step]
     reply = checked.reply
     links: list[Link] = []
-    sources: list[Source] = []
+    sources: list[Source] = _tool_sources(tool_steps) if reply != guard.NO_ACCESS else []
     if rule is not None:
         missing = missing_facts(checked.reply, rule)
+        conflicts = contradictions(checked.reply, rule)
         if checked.reply == guard.NO_ACCESS:
             # 越权内容已被整条换成没有权限的说明，这比规则结论更保守，保留它。
             outcome = "回答已被替换为没有权限的说明，不再使用规则结论"
-        elif missing:
+        elif rule.authoritative or missing or conflicts:
             reply, links, sources = rule.answer.reply, rule.answer.links, rule.answer.sources
-            outcome = f"Agent 回答缺少关键事实（{'、'.join(missing)}），改用规则结论作为回答"
+            if rule.authoritative:
+                outcome = "业务服务已给出确定结论，回答使用规则结论"
+            elif conflicts:
+                outcome = (
+                    f"Agent 回答与规则结论矛盾（{'、'.join(conflicts)}），改用规则结论作为回答"
+                )
+            else:
+                outcome = f"Agent 回答缺少关键事实（{'、'.join(missing)}），改用规则结论作为回答"
         else:
+            # 保留 Agent 的说法，链接和出处仍用系统返回值（W8 Step 55）。
+            links = list(rule.answer.links)
+            sources = _merge_sources(rule.answer.sources, sources)
             outcome = "Agent 回答保留了规则结论的关键事实"
         steps.append(_rule_step(rule, outcome, rule_started))
     if po_no and not any(link.href == f"/orders/{quote(po_no, safe='')}" for link in links):

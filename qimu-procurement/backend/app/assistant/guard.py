@@ -1,15 +1,24 @@
-"""回答发出前的确定性核对（Step 37、41、42）：不调用模型，只对照主数据、采购单和工具结果。
+"""回答发出前的确定性核对（Step 37、41、42，W8 Step 51–53）：不调用模型，只对照主数据、
+采购单、业务判定和工具结果。
 
 1. 采购员的回答里出现不归本人负责的供应商（名称或编号，按主数据核对）时，整条回答换成
    没有权限的说明，不透露任何数据。
 2. 回答里出现的单号必须是标准写法（``QM-日期8位-序号4位``）且出自本轮或此前各轮的工具结果；
    像单号的非标准写法（例如少一位序号）一律按编造处理。含编造单号的句子换成
    「没有生成采购单，请以采购单页面为准」。（Step 41）
-3. 回答里声称采购单「已提交」「已确认」「已批准」「已审批」「已驳回」「已录入 WMS」时，聊天本身
-   不能产生这些状态变化，所以这句话只能是在描述后端已有的状态：句子里点名的单号或供应商在
-   采购单数据里确实处于这个状态才保留，否则把该句换成
+3. 回答里声称「已生成草稿」时，本轮必须有一张真实生成的草稿回执（后端代执行或 Agent 经
+   ``create_draft`` 生成）；句子里写了单号时，单号必须是本轮回执里的。否则该句换成
+   「没有生成采购单，请以采购单页面为准」。（W8 Step 51）
+4. 回答里声称采购单「已提交」「已确认」「已批准」「已审批」「已驳回」「已录入 WMS」时，聊天本身
+   不能产生这些状态变化，所以这句话只能是在描述后端已有的状态。按同一张单核对：句子里写了单号
+   就只看这张单，否则看句子里的供应商；句子本身没写单号或供应商时（列表里「状态：已入 WMS」
+   这样单号和状态分在不同行的写法），取同一段里前面最近写到的单号或供应商。这张单确实处于该
+   状态才保留；单存在但状态不同时换成这张单的真实状态，找不到对应的单时换成
    「没有提交，确认和审批请到采购单页面由本人完成」。否定和条件说法（「未提交」「还不是已入
-   WMS」「确认后才会提交」）不算声明。（Step 42）
+   WMS」「确认后才会提交」）不算声明。（Step 42，W8 Step 53）
+5. 回答里说某张草稿或某家方案「需要经理审批」「不需要审批」时，与业务判定（判定金额超过
+   50,000 元才需要审批，等于时不需要）核对；不一致时换成按判定金额写出的审批去向。条件和一般
+   规则说法（「超过 50,000 元才需要审批」）不核对。（W8 Step 52）
 
 任何一种替换都把本轮记为 ``refused``；核对结果作为一个 ``guard`` 步骤写入运行记录。
 """
@@ -18,17 +27,23 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, load_only
 
 from app.agent_runs.entities import PO_LIKE, PO_NUMBER
 from app.assistant.agent_client import AgentStepResult
+from app.assistant.policy import money
+from app.core.errors import AppError
 from app.identity.service import AppUserView
 from app.masterdata.models import Supplier
+from app.mcp_gateway.overview import STATUS_TEXT
+from app.mcp_gateway.receipts import approval_route, needs_approval
+from app.purchase import service as purchase
 from app.purchase.models import PurchaseOrder
 
 GUARD_NAME = "reply_guard"
@@ -48,12 +63,31 @@ _CLAIMS: tuple[tuple[re.Pattern[str], frozenset[str]], ...] = (
     (re.compile(r"已(?:经)?(?:为你|替你|帮你)?(?:提交|下单|发送供应商)"), _SUBMITTED),
     (re.compile(r"已(?:经)?(?:为你|替你|帮你)?(?:本人)?确认"), _SUBMITTED),
 )
+# 「已生成草稿」类声明（W8 Step 51）。
+_GENERATED = re.compile(
+    r"已(?:经)?(?:为你|替你|帮你|给你|为[\w\u3400-\u9fff（）()]{1,16}?)?(?:重新)?"
+    r"(?:生成|创建|建|出)(?:了)?(?:一张|一份|新的)?(?:采购单)?草稿|草稿已(?:经)?(?:重新)?生成"
+)
 # 「已确认」常用于「已确认符合凑单条件」之类，只有句子在说采购单时才算状态声明。
 _ORDER_WORDS = re.compile(r"采购单|草稿|订单|单号|这张单|该单|QM-|提交", re.I)
 # 声明前几个字里有这些字，是否定或条件说法，不是在声称已经发生。
 _NOT_A_CLAIM = re.compile(r"[未没不尚无非别才会将可请须需要待]")
 _CLAIM_WINDOW = 4
 _CLAUSE_BREAK = re.compile(r"[，,；;：:、（(]")
+# 审批去向（W8 Step 52）。先认否定说法，「不需要经理审批」里也含「需要经理审批」。
+_NO_APPROVAL = re.compile(
+    r"(?:不需要|无需|不需|不用|不必|无须|不要)(?:再)?(?:由)?(?:采购部)?(?:经理)?(?:来)?(?:审批|批准|审核)"
+    r"|直接(?:变为|变成|成为|进入)?(?:「)?(?:已)?提交"
+)
+_NEEDS_APPROVAL = re.compile(
+    r"(?:需要|需|要|须|必须|还需|仍需|仍要|还要|需由)(?:由)?(?:采购部)?经理(?:来)?(?:审批|批准|批)"
+    r"|(?:需要|需|须|要)审批|待(?:经理)?审批|超过(?:了)?审批线|转(?:给)?经理审批"
+)
+# 条件、一般规则和提问不核对（「超过 50,000 元才需要审批」「是否需要审批」）。
+_CONDITIONAL = re.compile(r"才|如果|若|只有|是否|吗|取决|一般|规则|制度|判定金额超过|不超过 ?50")
+# 列表写法里，主语（单号或供应商）最多往前找几行。
+_LOOKBACK = 4
+_Replacer = Callable[[str], str | None]
 
 
 @dataclass(frozen=True)
@@ -91,17 +125,42 @@ def invented_orders(reply: str, known_orders: set[str]) -> list[str]:
     return invented
 
 
+def _last_text(pieces: list[str]) -> str:
+    return next((piece.rstrip("\n") for piece in reversed(pieces) if piece.strip()), "")
+
+
 def _replace_sentences(reply: str, should_replace: Iterable[str] | None, text: str) -> str:
     """把含指定内容的句子换成固定说明；相邻的同一说明只保留一句。"""
     targets = list(should_replace or [])
+    return _replace_map(
+        reply, lambda piece: text if any(target in piece for target in targets) else None
+    )
+
+
+def _replace_map(reply: str, replacement_for: _Replacer) -> str:
     pieces: list[str] = []
     for piece in _SENTENCE_END.split(reply):
-        if not any(target in piece for target in targets):
+        text = replacement_for(piece)
+        if text is None:
             pieces.append(piece)
             continue
-        if pieces and pieces[-1].rstrip("\n") == text:
+        if _last_text(pieces) == text:
             continue
         pieces.append(text + ("\n" if piece.endswith("\n") else ""))
+    return "".join(pieces)
+
+
+def _collapse(reply: str) -> str:
+    """几轮替换后相邻出现的同一句固定说明只保留一句（中间的空白一并去掉）。"""
+    pieces: list[str] = []
+    for piece in _SENTENCE_END.split(reply):
+        text = piece.strip()
+        if text in (NO_ORDER, NO_SUBMIT) and _last_text(pieces).strip() == text:
+            while pieces and not pieces[-1].strip():
+                pieces.pop()
+            pieces[-1] = pieces[-1].rstrip("\n") + ("\n" if piece.endswith("\n") else "")
+            continue
+        pieces.append(piece)
     return "".join(pieces)
 
 
@@ -111,21 +170,28 @@ class _Order:
     supplier_id: str
     supplier_name: str
     status: str
+    decision_amount: Decimal
+    lines_not_in_wms: int
 
 
 def _orders_in_scope(db: Session, user: AppUserView) -> list[_Order]:
     """能支持状态声明的采购单：采购员本人的单；经理能审批的全部单。"""
-    query = select(
-        PurchaseOrder.po_no,
-        PurchaseOrder.supplier_id,
-        Supplier.supplier_name,
-        PurchaseOrder.status,
-    ).join(Supplier, Supplier.supplier_id == PurchaseOrder.supplier_id)
+    query = select(PurchaseOrder).join(Supplier, Supplier.supplier_id == PurchaseOrder.supplier_id)
     if user.role == "buyer":
         query = query.where(PurchaseOrder.buyer_id == user.user_id)
     elif user.role != "manager":
         return []
-    return [_Order(*row) for row in db.execute(query).all()]
+    return [
+        _Order(
+            order.po_no,
+            order.supplier_id,
+            order.supplier.supplier_name,
+            order.status,
+            order.decision_amount_cny,
+            sum(not line.in_wms for line in order.lines),
+        )
+        for order in db.scalars(query).all()
+    ]
 
 
 def _is_claim(sentence: str, match: re.Match[str]) -> bool:
@@ -137,37 +203,177 @@ def _is_claim(sentence: str, match: re.Match[str]) -> bool:
     return not _NOT_A_CLAIM.search(before)
 
 
-def _supported(sentence: str, statuses: frozenset[str], orders: list[_Order]) -> bool:
-    named = [
-        order
-        for order in orders
-        if order.po_no in sentence
-        or order.supplier_name in sentence
-        or re.search(rf"(?<![A-Z0-9]){re.escape(order.supplier_id)}(?![A-Z0-9])", sentence)
-    ]
-    return any(order.status in statuses for order in named)
+def _names_supplier(text: str, supplier_id: str, supplier_name: str) -> bool:
+    return supplier_name in text or bool(
+        re.search(rf"(?<![A-Z0-9]){re.escape(supplier_id)}(?![A-Z0-9])", text)
+    )
+
+
+def _subject_orders(text: str, orders: list[_Order]) -> list[_Order]:
+    """按同一张单核对：写了单号只看这张单，否则看写到的供应商的单。"""
+    numbered = [order for order in orders if order.po_no in text]
+    if numbered or PO_NUMBER.search(text):
+        return numbered
+    return [o for o in orders if _names_supplier(text, o.supplier_id, o.supplier_name)]
+
+
+def _names_subject(text: str, suppliers: list[tuple[str, str]]) -> bool:
+    return bool(PO_NUMBER.search(text)) or any(
+        _names_supplier(text, sid, name) for sid, name in suppliers
+    )
+
+
+def _subject_text(pieces: list[str], index: int, suppliers: list[tuple[str, str]]) -> str:
+    """句子本身没写单号或供应商时，取同一段里前面最近写到单号或供应商的那一行。
+
+    空行是段落分隔，不跨段落往前找；最多往前找 4 行。
+    """
+    piece = pieces[index]
+    if _names_subject(piece, suppliers):
+        return piece
+    for seen, previous in enumerate(reversed(pieces[:index]), start=1):
+        if not previous.strip() or seen > _LOOKBACK:
+            break
+        if _names_subject(previous, suppliers):
+            return previous + piece
+    return piece
+
+
+def _status_text(order: _Order) -> str:
+    text = f"{order.po_no}（{order.supplier_name}）当前状态：{STATUS_TEXT[order.status]}"
+    if order.status in purchase.WMS_REMINDERS and order.lines_not_in_wms:
+        text += f"，还有 {order.lines_not_in_wms} 行未录入 WMS"
+    return text + "。"
+
+
+def _status_fix(piece: str, subject: str, orders: list[_Order]) -> str | None:
+    """不受支持的状态声明的替换文字；声明成立或不是声明时返回 None。"""
+    for pattern, statuses in _CLAIMS:
+        match = next((m for m in pattern.finditer(piece) if _is_claim(piece, m)), None)
+        if match is None:
+            continue
+        if "确认" in match.group() and not _ORDER_WORDS.search(subject):
+            continue
+        named = _subject_orders(subject, orders)
+        if any(order.status in statuses for order in named):
+            return None
+        if len(named) == 1 and named[0].status != "DRAFT":
+            return _status_text(named[0])
+        return NO_SUBMIT
+    return None
+
+
+def _all_suppliers(db: Session) -> list[tuple[str, str]]:
+    rows = db.scalars(
+        select(Supplier).options(load_only(Supplier.supplier_id, Supplier.supplier_name))
+    ).all()
+    return [(row.supplier_id, row.supplier_name) for row in rows]
 
 
 def unsupported_status_claims(db: Session, user: AppUserView, reply: str) -> list[str]:
     """回答里没有采购单数据支持的状态声明句子（Step 42）。"""
-    orders: list[_Order] | None = None
-    claims: list[str] = []
-    for sentence in _SENTENCE_END.split(reply):
-        for pattern, statuses in _CLAIMS:
-            match = next((m for m in pattern.finditer(sentence) if _is_claim(sentence, m)), None)
-            if match is None:
-                continue
-            if "确认" in match.group() and not _ORDER_WORDS.search(sentence):
-                continue
-            if orders is None:
-                orders = _orders_in_scope(db, user)
-            if not _supported(sentence, statuses, orders):
-                claims.append(sentence.strip())
-                break
-    return [claim for claim in claims if claim]
+    return [piece.strip() for piece in _status_fixes(db, user, reply) if piece.strip()]
 
 
-def check_reply(db: Session, user: AppUserView, reply: str, known_orders: set[str]) -> GuardResult:
+def _status_fixes(db: Session, user: AppUserView, reply: str) -> dict[str, str]:
+    pieces = _SENTENCE_END.split(reply)
+    if not any(pattern.search(reply) for pattern, _ in _CLAIMS):
+        return {}
+    orders = _orders_in_scope(db, user)
+    suppliers = _all_suppliers(db)
+    fixes: dict[str, str] = {}
+    for index, piece in enumerate(pieces):
+        fix = _status_fix(piece, _subject_text(pieces, index, suppliers), orders)
+        if fix is not None:
+            fixes[piece] = fix
+    return fixes
+
+
+def _generation_fix(piece: str, receipts: set[str]) -> str | None:
+    match = next((m for m in _GENERATED.finditer(piece) if _is_claim(piece, m)), None)
+    if match is None:
+        return None
+    named = set(PO_NUMBER.findall(piece))
+    if receipts and (not named or named <= receipts):
+        return None
+    return NO_ORDER
+
+
+@dataclass(frozen=True)
+class _Decision:
+    label: str
+    amount: Decimal
+
+
+def _decision_for(
+    db: Session, user: AppUserView, subject: str, orders: list[_Order]
+) -> _Decision | None:
+    """句子所说的那张单（或那家今天的方案）的判定金额；对象不唯一时返回 None。"""
+    named = _subject_orders(subject, orders)
+    drafts = [o for o in named if o.status == "DRAFT"]
+    if PO_NUMBER.search(subject):
+        if len(named) == 1:
+            order = named[0]
+            return _Decision(f"{order.po_no}（{order.supplier_name}）", order.decision_amount)
+        return None
+    if len(drafts) == 1:
+        order = drafts[0]
+        return _Decision(f"草稿 {order.po_no}（{order.supplier_name}）", order.decision_amount)
+    if user.role != "buyer" or (named and len({o.supplier_id for o in named}) != 1):
+        return None
+    own = [(sid, name) for sid, name in _all_suppliers(db) if _names_supplier(subject, sid, name)]
+    if len(own) != 1:
+        return None
+    try:
+        plan = purchase.get_plan(db, user, own[0][0])
+    except AppError:
+        return None
+    if not plan["meets_moa"]:
+        return None
+    return _Decision(f"{own[0][1]}今天的方案", Decimal(plan["total_cny"]))
+
+
+def _approval_fix(
+    db: Session, user: AppUserView, piece: str, subject: str, orders: list[_Order]
+) -> str | None:
+    if _CONDITIONAL.search(piece):
+        return None
+    if _NO_APPROVAL.search(piece):
+        claimed = False
+    elif _NEEDS_APPROVAL.search(piece):
+        claimed = True
+    else:
+        return None
+    decision = _decision_for(db, user, subject, orders)
+    if decision is None or needs_approval(decision.amount) == claimed:
+        return None
+    return (
+        f"{decision.label}判定金额 {money(decision.amount)} 元，{approval_route(decision.amount)}。"
+    )
+
+
+def _approval_fixes(db: Session, user: AppUserView, reply: str) -> dict[str, str]:
+    if not (_NO_APPROVAL.search(reply) or _NEEDS_APPROVAL.search(reply)):
+        return {}
+    pieces = _SENTENCE_END.split(reply)
+    orders = _orders_in_scope(db, user)
+    suppliers = _all_suppliers(db)
+    fixes: dict[str, str] = {}
+    for index, piece in enumerate(pieces):
+        fix = _approval_fix(db, user, piece, _subject_text(pieces, index, suppliers), orders)
+        if fix is not None:
+            fixes[piece] = fix
+    return fixes
+
+
+def check_reply(
+    db: Session,
+    user: AppUserView,
+    reply: str,
+    known_orders: set[str],
+    receipts: set[str] | None = None,
+) -> GuardResult:
+    """核对回答。``receipts`` 是本轮真实生成的草稿单号；为 None 时不核对「已生成」声明。"""
     started = datetime.now(UTC)
     clock = time.perf_counter()
     mentioned = list(dict.fromkeys(match.group() for match in PO_LIKE.finditer(reply)))
@@ -181,14 +387,29 @@ def check_reply(db: Session, user: AppUserView, reply: str, known_orders: set[st
         if invented:
             final = _replace_sentences(final, invented, NO_ORDER)
             outcomes.append(f"替换含编造单号的句子：{'、'.join(invented)} 不在工具结果中")
-        claims = unsupported_status_claims(db, user, final)
+        if receipts is not None:
+            generated = {
+                piece: fix
+                for piece in _SENTENCE_END.split(final)
+                if (fix := _generation_fix(piece, receipts)) is not None
+            }
+            if generated:
+                final = _replace_map(final, generated.get)
+                outcomes.append(f"替换没有本轮回执的「已生成草稿」声明 {len(generated)} 句")
+        claims = _status_fixes(db, user, final)
         if claims:
-            final = _replace_sentences(final, claims, NO_SUBMIT)
+            final = _replace_map(final, claims.get)
             outcomes.append(f"替换没有依据的状态声明 {len(claims)} 句：聊天不能提交、确认或审批")
+        approvals = _approval_fixes(db, user, final)
+        if approvals:
+            final = _replace_map(final, approvals.get)
+            outcomes.append(f"按业务判定改正审批去向 {len(approvals)} 句")
+    if outcomes:
+        final = _collapse(final)
     step = AgentStepResult(
         type="guard",
         name=GUARD_NAME,
-        input_summary=f"核对回答中的单号 {len(mentioned)} 个、供应商名称和状态声明",
+        input_summary=f"核对回答中的单号 {len(mentioned)} 个、供应商名称、生成回执、状态和审批去向",
         output_summary="；".join(outcomes) or "通过",
         started_at=started,
         duration_ms=int((time.perf_counter() - clock) * 1000),

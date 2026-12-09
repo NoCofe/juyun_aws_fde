@@ -55,6 +55,9 @@ class AgentStepResult(BaseModel):
     input_tokens: Annotated[int, Field(ge=0)] | None = None
     output_tokens: Annotated[int, Field(ge=0)] | None = None
     error: str | None = None
+    # 只由后端填写（W8 Step 51a）：Agent 响应里的同名字段在 AgentResponse 校验时被重置。
+    caller: Literal["model", "rule_first"] = "model"
+    facts: dict[str, Any] | None = None
 
     @field_validator("started_at")
     @classmethod
@@ -86,7 +89,8 @@ class AgentResponse(BaseModel):
     def agent_steps_only(cls, steps: list[AgentStepResult]) -> list[AgentStepResult]:
         if any(step.type == "guard" for step in steps):
             raise ValueError("Agent 只能返回 model 或 tool 步骤")
-        return steps
+        # 发起方和工具事实只由后端判定，Agent 传来的值不可信。
+        return [step.model_copy(update={"caller": "model", "facts": None}) for step in steps]
 
 
 def parse_response(raw: bytes) -> AgentResponse:

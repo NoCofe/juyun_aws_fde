@@ -118,7 +118,7 @@ def test_history_is_normalized_for_converse() -> None:
     ]
 
 
-@pytest.mark.parametrize("version", ["v1", "v2", "v3", "v4", "v5"])
+@pytest.mark.parametrize("version", ["v1", "v2", "v3", "v4", "v5", "v6"])
 def test_prompt_version_selects_file(version: str) -> None:
     model = ScriptedModel([text_reply("ok")])
     body = _run(request_payload(prompt_version=version, user_role="manager"), model)
@@ -189,11 +189,48 @@ def test_v4_prompt_uses_backend_guards_and_all_policy_topics() -> None:
     assert "QM-20261207" not in v4  # 不把评估集的真实单号写进提示词
 
 
-def test_v4_and_v5_requests_are_accepted_and_v6_rejected() -> None:
-    for version in ("v4", "v5"):
+def test_v4_to_v6_requests_are_accepted_and_v7_rejected() -> None:
+    for version in ("v4", "v5", "v6"):
         assert parse_request(request_payload(prompt_version=version)).prompt_version == version
     with pytest.raises(InvalidRequest):
-        parse_request(request_payload(prompt_version="v6"))
+        parse_request(request_payload(prompt_version="v7"))
+
+
+def test_v6_prompt_uses_new_tool_returns_and_drops_forced_my_orders() -> None:
+    v5, v6 = load_prompt("v5"), load_prompt("v6")
+    # v5 要求总览必调 my_orders，导致本人旧单金额被当成今天的建议（AC-18、AC-23）；v6 去掉。
+    assert "必须调用两个工具" in v5 and "必须调用两个工具" not in v6
+    assert "不需要再调用 `my_orders`" in v6
+    # 按 W8 后端的新返回组织回答：总览投影、审批去向、最多可减金额、模拟案例编号。
+    for phrase in (
+        "supplier_status",
+        "linked_orders",
+        "wms_reminders",
+        "needs_approval",
+        "max_reducible_cny",
+        "SIM-02",
+        "恰好 50,000 元或更低都不需要",
+        "不要照抄上一轮的回答",
+        "已达到起订额",
+        "不写「依据：」行",
+        "特批后可以",
+    ):
+        assert phrase in v6, phrase
+    for topic in POLICY_TOPICS:
+        assert f"`{topic}`" in v6
+    for kept in (
+        "【规则结论】",
+        "【规则结论结束】",
+        "请到采购单页面本人确认",
+        "不知道，请问采购部经理。",
+        "驳回原因：",
+        "模拟案例：",
+        "受最高库存限制",
+        "FORBIDDEN",
+        "上一轮工具结果要点",
+    ):
+        assert kept in v6, kept
+    assert "QM-20261207" not in v6 and "<!--" not in v6
 
 
 def test_v5_prompt_explains_backend_rule_conclusion_and_keeps_v4_guards() -> None:

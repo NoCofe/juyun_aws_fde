@@ -151,7 +151,8 @@ def test_next_turn_history_carries_supplier_and_order_number(
 
     calls = use_agent(monkeypatch, fake)
     login("B01")
-    first = ask(client, "帮我生成暖居电器的采购单草稿")
+    # 不点名供应商、也没有上一轮要点时，规则不接管，由 Agent 经 create_draft 生成（W8）。
+    first = ask(client, "帮我生成采购单草稿")
     po_no = first["links"][0]["href"].removeprefix("/orders/")
     ask(client, "刚才那张单要审批吗？", first["session_id"])
 
